@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rally &amp; Rep — Find Sports Buddies, Team Runs &amp; Live Gym Occupancy</title>
+  <meta
+    name="description"
+    content="Connect with compatible partners for Basketball, Golf, Pickleball, and Gym Workouts. Check live 90-minute venue occupancy and join local team runs with privacy-first location sharing."
+  />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="site-header" id="site-header">
+      <div class="brand-block">
+        <h1>Rally &amp; Rep</h1>
+        <p class="brand-subtitle">
+          Match with players at your skill tier, sync same-day workout splits or team runs, and check live court &amp; gym crowding before you head out.
+        </p>
+      </div>
+
+      <div class="profile-chip" id="active-user-chip" aria-label="Current Athlete Profile">
+        <div class="avatar-circle" id="user-avatar-initials">JC</div>
+        <div class="profile-meta">
+          <strong id="user-display-name">Jordan Chen</strong>
+          <span id="user-meta-summary">Midtown · 2 buddies in network</span>
+        </div>
+      </div>
+    </header>
+
+    <nav class="sport-selector-bar" aria-label="Sport Focus and Workspace Navigation">
+      <div class="sport-pills" id="sport-pills-group" role="group" aria-label="Select Sport">
+        <button type="button" class="sport-pill is-active" id="sport-pill-basketball" data-sport="basketball">
+          Basketball
+        </button>
+        <button type="button" class="sport-pill" id="sport-pill-golf" data-sport="golf">
+          Golf
+        </button>
+        <button type="button" class="sport-pill" id="sport-pill-pickleball" data-sport="pickleball">
+          Pickleball
+        </button>
+        <button type="button" class="sport-pill" id="sport-pill-workout" data-sport="workout">
+          Workout
+        </button>
+      </div>
+
+      <div class="workspace-tabs" role="tablist" aria-label="Primary Features">
+        <button
+          type="button"
+          class="tab-btn is-active"
+          id="tab-btn-matcher"
+          role="tab"
+          aria-selected="true"
+          aria-controls="panel-matcher"
+          data-tab="matcher"
+        >
+          Find a Partner
+        </button>
+        <button
+          type="button"
+          class="tab-btn"
+          id="tab-btn-occupancy"
+          role="tab"
+          aria-selected="false"
+          aria-controls="panel-occupancy"
+          data-tab="occupancy"
+        >
+          Live Occupancy
+        </button>
+        <button
+          type="button"
+          class="tab-btn"
+          id="tab-btn-sessions"
+          role="tab"
+          aria-selected="false"
+          aria-controls="panel-sessions"
+          data-tab="sessions"
+        >
+          Team Runs &amp; Network
+        </button>
+      </div>
+    </nav>
+
+    <div class="toast-banner" id="toast-banner" role="status" aria-live="polite" hidden>
+      <span id="toast-message"></span>
+      <button type="button" class="toast-close" id="toast-close-btn" aria-label="Dismiss notification">&times;</button>
+    </div>
+
+    <main id="main-workspace">
+      <!-- WORKSPACE 1: PARTNER MATCHING & PREFERENCES -->
+      <section class="workspace-panel is-active" id="panel-matcher" role="tabpanel" aria-labelledby="tab-btn-matcher">
+        <div class="matcher-grid">
+          <aside class="panel-card" aria-label="Sport Preferences and Session Search">
+            <h2 class="section-title" id="pref-form-heading">Your Session Plan</h2>
+            <p class="section-desc">
+              Set your preferences first. Our deterministic scorer ranks partners (0–100) by skill proximity, time overlap, venue distance band, and game/workout plan.
+            </p>
+
+            <form class="form-stack" id="match-search-form">
+              <div class="field-group">
+                <label for="input-sport">Sport / Activity</label>
+                <select id="input-sport" name="sport">
+                  <option value="basketball">Basketball</option>
+                  <option value="golf">Golf</option>
+                  <option value="pickleball">Pickleball</option>
+                  <option value="workout">Workout</option>
+                </select>
+              </div>
+
+              <div class="field-group">
+                <label>Skill Level Tier (1–5)</label>
+                <div class="skill-tier-row" id="skill-tier-selector" role="radiogroup" aria-label="Skill Tier">
+                  <button type="button" class="skill-tier-btn" id="skill-btn-1" data-skill="1">1</button>
+                  <button type="button" class="skill-tier-btn" id="skill-btn-2" data-skill="2">2</button>
+                  <button type="button" class="skill-tier-btn is-selected" id="skill-btn-3" data-skill="3">3</button>
+                  <button type="button" class="skill-tier-btn" id="skill-btn-4" data-skill="4">4</button>
+                  <button type="button" class="skill-tier-btn" id="skill-btn-5" data-skill="5">5</button>
+                </div>
+                <span class="skill-caption" id="skill-tier-caption">Tier 3 — Intermediate recreational player</span>
+              </div>
+
+              <div class="field-row">
+                <div class="field-group">
+                  <label for="input-start-time">Available From</label>
+                  <input type="time" id="input-start-time" name="start_time" value="18:00" required />
+                </div>
+                <div class="field-group">
+                  <label for="input-end-time">Available Until</label>
+                  <input type="time" id="input-end-time" name="end_time" value="20:00" required />
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label for="input-venue">Preferred Venue</label>
+                <select id="input-venue" name="venue_id"></select>
+              </div>
+
+              <div class="field-group">
+                <label for="input-format">Game Format / Session Style</label>
+                <select id="input-format" name="format"></select>
+              </div>
+
+              <div class="field-group">
+                <label for="input-training-plan">Today's Focus / Muscle Group Plan</label>
+                <select id="input-training-plan" name="training_plan"></select>
+              </div>
+
+              <button type="submit" class="btn-primary" id="btn-find-matches">
+                Save Preference &amp; Find Compatible Buddies
+              </button>
+            </form>
+          </aside>
+
+          <section aria-label="Compatible Sports Partners">
+            <div class="results-header">
+              <h2 class="section-title" id="match-results-heading">Compatible Partners</h2>
+              <span class="results-count" id="match-results-count">Loading matches...</span>
+            </div>
+            <div class="match-list" id="match-results-list"></div>
+          </section>
+        </div>
+      </section>
+
+      <!-- WORKSPACE 2: LIVE VENUE OCCUPANCY & CHECK-IN -->
+      <section class="workspace-panel" id="panel-occupancy" role="tabpanel" aria-labelledby="tab-btn-occupancy">
+        <div class="consent-bar" id="privacy-consent-bar">
+          <div class="consent-copy">
+            <strong>Opt-In Venue Check-In Sharing</strong>
+            <p>
+              Off by default for your privacy. Raw GPS coordinates are never exposed — check-ins only update aggregate venue headcount and expire automatically after 90 minutes.
+            </p>
+          </div>
+          <label class="toggle-switch" for="toggle-location-consent">
+            <input type="checkbox" id="toggle-location-consent" />
+            <span id="consent-status-label">Sharing Disabled</span>
+          </label>
+        </div>
+
+        <div class="results-header">
+          <h2 class="section-title" id="venues-section-heading">Live Courts, Courses &amp; Gyms</h2>
+          <button type="button" class="btn-secondary" id="btn-show-all-venues">
+            Show All Venues
+          </button>
+        </div>
+
+        <div class="venues-grid" id="venues-grid"></div>
+      </section>
+
+      <!-- WORKSPACE 3: TEAM RUNS & MY NETWORK -->
+      <section class="workspace-panel" id="panel-sessions" role="tabpanel" aria-labelledby="tab-btn-sessions">
+        <div class="network-layout">
+          <section aria-label="Open Team Runs and Group Sessions">
+            <div class="sessions-header">
+              <div>
+                <h2 class="section-title">Open Team Runs, Tee Times &amp; Gym Pairs</h2>
+                <p class="section-desc" style="margin-bottom: 0;">
+                  Need teammates for 5v5 basketball, a golf foursome, doubles pickleball, or a squat spotter? Join an open roster or start one.
+                </p>
+              </div>
+              <button type="button" class="btn-primary" id="btn-toggle-host-form">
+                + Host a Squad / Run
+              </button>
+            </div>
+
+            <form class="host-form-box form-stack" id="host-session-form" hidden>
+              <h3 class="section-title">Host a New Open Session</h3>
+              <div class="field-group">
+                <label for="host-title">Session Title</label>
+                <input
+                  type="text"
+                  id="host-title"
+                  placeholder="e.g., Evening 5v5 Full-Court Run or Chest &amp; Triceps Spotter Pair"
+                  required
+                />
+              </div>
+              <div class="field-row">
+                <div class="field-group">
+                  <label for="host-sport">Sport</label>
+                  <select id="host-sport">
+                    <option value="basketball">Basketball</option>
+                    <option value="golf">Golf</option>
+                    <option value="pickleball">Pickleball</option>
+                    <option value="workout">Workout</option>
+                  </select>
+                </div>
+                <div class="field-group">
+                  <label for="host-venue">Venue</label>
+                  <select id="host-venue"></select>
+                </div>
+              </div>
+              <div class="field-row">
+                <div class="field-group">
+                  <label for="host-format">Format</label>
+                  <input type="text" id="host-format" value="5v5" required />
+                </div>
+                <div class="field-group">
+                  <label for="host-max-players">Total Spots Needed</label>
+                  <input type="number" id="host-max-players" min="2" max="20" value="10" required />
+                </div>
+              </div>
+              <div class="field-row">
+                <div class="field-group">
+                  <label for="host-start">Start Time</label>
+                  <input type="time" id="host-start" value="18:00" required />
+                </div>
+                <div class="field-group">
+                  <label for="host-end">End Time</label>
+                  <input type="time" id="host-end" value="20:00" required />
+                </div>
+              </div>
+              <div class="field-group">
+                <label for="host-notes">Session Notes / Plan</label>
+                <input
+                  type="text"
+                  id="host-notes"
+                  placeholder="Share pace, court number, or workout exercises..."
+                />
+              </div>
+              <div style="display: flex; gap: 0.6rem;">
+                <button type="submit" class="btn-primary" id="btn-submit-host-session">Publish Open Run</button>
+                <button type="button" class="btn-secondary" id="btn-cancel-host-session">Cancel</button>
+              </div>
+            </form>
+
+            <div class="session-list" id="team-sessions-list"></div>
+          </section>
+
+          <aside class="panel-card" aria-label="My Connected Sports Network">
+            <h2 class="section-title">Your Buddy Network</h2>
+            <p class="section-desc">
+              Trusted teammates, foursome regulars, and workout spotters you have connected with.
+            </p>
+            <div class="network-list" id="buddy-network-list"></div>
+          </aside>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
