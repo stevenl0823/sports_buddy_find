@@ -20,9 +20,20 @@ A privacy-first **Sports Buddy, Team Run & Live Venue Occupancy** full-stack web
 ## Repository Structure
 
 ```text
+├── .github/workflows/ci.yml                     # Automated GitHub Actions CI pipeline
+├── .vscode/                                     # Pre-configured VS Code Testing, Debug (F5) & Tasks setup
 ├── AGENTS.md                                    # Multi-agent workflow contract (Antigravity + Codex)
+├── vscode_api_playground.http                   # Interactive VS Code REST Client request collection
 ├── docs/
-│   └── PROJECT_REQUIREMENTS_AND_PROMPTING.md    # Step 1 (Problem), Step 2 (Requirements), Step 3 (8 Prompting Strategies)
+│   ├── PROJECT_REQUIREMENTS_AND_PROMPTING.md    # Problem statement & 8 progressive prompting strategies
+│   ├── REQUIREMENTS_TRACEABILITY.md             # Formal 20-requirement traceability matrix (REQ-01..20)
+│   ├── USE_CASES_70_CATALOG.md                  # 70 verified use cases across 7 evaluation categories
+│   └── VSCODE_SETUP_AND_WORKFLOW.md             # Local VS Code test environment & improvement guide
+├── scripts/
+│   ├── run_ci.sh                                # Full local & CI verification pipeline
+│   ├── run_benchmarks.py                        # HTTP latency (p50/p95/p99) & throughput benchmark report
+│   ├── setup_vscode_env.sh                      # macOS / Linux VS Code .venv setup
+│   └── setup_vscode_env.ps1                     # Windows PowerShell VS Code .venv setup
 ├── src/
 │   ├── main.py                                  # FastAPI entrypoint + static Web UI mount
 │   ├── store.py                                 # Seeded thread-safe repository (8 venues, 11 athletes, 4 open team runs)
@@ -31,17 +42,24 @@ A privacy-first **Sports Buddy, Team Run & Live Venue Occupancy** full-stack web
 │   ├── services/matcher.py                      # Deterministic 0-100 compatibility matcher
 │   ├── api/routes.py                            # REST API endpoints
 │   └── web/                                     # Vanilla HTML5, CSS3 & ES2022 interactive SPA
-└── tests/                                       # 20 unit, boundary, API & recursive PII-audit tests
+└── tests/                                       # 117 automated tests (Unit, 20 Reqs, 70 Use Cases, Integration & Perf)
 ```
 
 ## Quickstart
 
-### 1. Run Automated Test Suite
+### 1. Run All 117 Automated Tests & Local CI
 ```bash
+# Run full 117-test suite
 python3 -m unittest discover -s tests -v
+
+# Or run the full 4-stage CI & Performance Benchmark pipeline
+bash scripts/run_ci.sh
 ```
 
-### 2. Start Full-Stack Web App & API Server
+### 2. Local VS Code Setup
+See [`docs/VSCODE_SETUP_AND_WORKFLOW.md`](docs/VSCODE_SETUP_AND_WORKFLOW.md) for cloning this branch locally and using the pre-configured `.vscode/` Testing Explorer, `F5` Debugger, and API Playground.
+
+### 3. Start Full-Stack Web App & API Server
 ```bash
 python3 -m uvicorn src.main:app --host 0.0.0.0 --port 8000
 ```

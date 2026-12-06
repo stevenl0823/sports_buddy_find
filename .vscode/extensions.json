@@ -1,0 +1,12 @@
+{
+  "recommendations": [
+    "ms-python.python",
+    "ms-python.vscode-pylance",
+    "ms-python.debugpy",
+    "charliermarsh.ruff",
+    "humao.rest-client",
+    "ms-playwright.playwright",
+    "github.vscode-pull-request-github",
+    "eamodio.gitlens"
+  ]
+}
