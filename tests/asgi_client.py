@@ -23,6 +23,11 @@ class ASGIResponse:
         return json.loads(self.text)
 
 
+from concurrent.futures import ThreadPoolExecutor
+
+_FALLBACK_POOL = ThreadPoolExecutor(max_workers=2)
+
+
 class ASGITestClient:
     """Minimal in-process ASGI test client compatible with FastAPI / Starlette."""
 
@@ -36,7 +41,12 @@ class ASGITestClient:
         json_body: Any | None = None,
         headers: dict[str, str] | None = None,
     ) -> ASGIResponse:
-        return asyncio.run(self._async_request(method, url, json_body=json_body, headers=headers))
+        coro = self._async_request(method, url, json_body=json_body, headers=headers)
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(coro)
+        return _FALLBACK_POOL.submit(asyncio.run, coro).result()
 
     def get(self, url: str, headers: dict[str, str] | None = None) -> ASGIResponse:
         return self.request("GET", url, headers=headers)
