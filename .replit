@@ -1,0 +1,48 @@
+entrypoint = "src/main.py"
+modules = ["python-3.12", "nodejs-20"]
+
+run = "python3 -m pip install -q -r requirements.txt && python3 -m uvicorn src.main:app --host 0.0.0.0 --port 8000"
+
+[nix]
+channel = "stable-24_05"
+
+[env]
+PYTHONPATH = "."
+PYTHONUNBUFFERED = "1"
+
+[[ports]]
+localPort = 8000
+externalPort = 80
+
+[deployment]
+deploymentTarget = "autoscale"
+build = ["sh", "-c", "python3 -m pip install -r requirements.txt"]
+run = ["sh", "-c", "python3 -m uvicorn src.main:app --host 0.0.0.0 --port 8000"]
+
+[workflows]
+runButton = "Start Rally & Rep App"
+
+[[workflows.workflow]]
+name = "Start Rally & Rep App"
+mode = "sequential"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "python3 -m pip install -q -r requirements.txt && python3 -m uvicorn src.main:app --host 0.0.0.0 --port 8000"
+waitForPort = 8000
+
+[[workflows.workflow]]
+name = "Run All 117 Automated Tests"
+mode = "sequential"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "python3 -m unittest discover -s tests -v"
+
+[[workflows.workflow]]
+name = "Run Full CI & Benchmarks"
+mode = "sequential"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "bash scripts/run_ci.sh"
