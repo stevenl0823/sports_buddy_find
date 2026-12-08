@@ -586,3 +586,93 @@ class BuddyConnectRequest(BaseModel):
 
     user_id: str = Field(..., min_length=1)
     buddy_id: str = Field(..., min_length=1)
+
+
+SupportedLanguage = Literal["en", "zh", "es"]
+SUPPORTED_LANGUAGES: tuple[SupportedLanguage, ...] = ("en", "zh", "es")
+
+_LANG_ALIASES: dict[str, SupportedLanguage] = {
+    "en": "en",
+    "en-us": "en",
+    "en-gb": "en",
+    "english": "en",
+    "zh": "zh",
+    "zh-cn": "zh",
+    "zh-tw": "zh",
+    "zh-hans": "zh",
+    "chinese": "zh",
+    "中文": "zh",
+    "es": "es",
+    "es-es": "es",
+    "es-mx": "es",
+    "spanish": "es",
+    "español": "es",
+    "espanol": "es",
+}
+
+
+def normalize_language(raw: str | None) -> SupportedLanguage:
+    """Normalize language identifiers to 'en', 'zh', or 'es'."""
+    if raw is None:
+        return "en"
+    key = raw.strip().lower()
+    if key in _LANG_ALIASES:
+        return _LANG_ALIASES[key]
+    raise ValueError(f"Unsupported language {raw!r}; expected one of {SUPPORTED_LANGUAGES}")
+
+
+ChatIntent = Literal[
+    "live_traffic",
+    "partner_guide",
+    "team_sessions",
+    "privacy_info",
+    "app_overview",
+]
+
+
+class ChatNavAction(BaseModel):
+    """Clickable in-app navigation chip returned by the assistant."""
+
+    label: str
+    target_tab: Literal["matcher", "occupancy", "sessions"]
+    sport: str | None = None
+
+
+class ChatRequest(BaseModel):
+    """Request payload for `POST /chat`."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    message: str = Field(..., min_length=1, max_length=600)
+    language: str = Field(default="en")
+    user_id: str | None = Field(default="u_me")
+    active_sport: str | None = Field(default=None)
+
+    @field_validator("message")
+    @classmethod
+    def _validate_non_blank_message(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Chat message must not be blank")
+        return cleaned
+
+    @field_validator("language")
+    @classmethod
+    def _validate_language(cls, value: str) -> SupportedLanguage:
+        return normalize_language(value)
+
+    @field_validator("active_sport")
+    @classmethod
+    def _validate_active_sport(cls, value: str | None) -> str | None:
+        return normalize_sport(value) if value else None
+
+
+class ChatResponse(BaseModel):
+    """Privacy-safe assistant reply grounded in live venue occupancy and app workflows."""
+
+    reply: str
+    language: SupportedLanguage
+    intent: ChatIntent
+    referenced_venues: list[PublicVenue] = Field(default_factory=list)
+    suggested_actions: list[ChatNavAction] = Field(default_factory=list)
+    follow_up_prompts: list[str] = Field(default_factory=list)

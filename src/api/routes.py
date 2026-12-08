@@ -9,7 +9,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from src.models.schemas import (
     PRIMARY_SPORTS,
     SPORT_CATALOG,
+    SUPPORTED_LANGUAGES,
     BuddyConnectRequest,
+    ChatRequest,
+    ChatResponse,
     CheckInCreate,
     CheckInResponse,
     EnrichedMatchItem,
@@ -24,6 +27,7 @@ from src.models.schemas import (
     UserPreferencesUpdate,
     VenueOccupancyResponse,
 )
+from src.services.chatbot import generate_chat_response
 from src.store import (
     ConsentRequiredError,
     InMemoryStore,
@@ -49,6 +53,7 @@ def health_check() -> dict[str, str]:
 def get_sports_catalog() -> dict[str, Any]:
     return {
         "primary_sports": list(PRIMARY_SPORTS),
+        "supported_languages": list(SUPPORTED_LANGUAGES),
         "sports": SPORT_CATALOG,
     }
 
@@ -283,3 +288,19 @@ def leave_team_session(
         return repo.leave_session(session_id, payload.user_id)
     except KeyNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+# --- Trilingual In-App Assistant Chatbot ---
+
+
+@router.post(
+    "/chat",
+    response_model=ChatResponse,
+    tags=["assistant"],
+)
+def chat_with_assistant(
+    payload: ChatRequest,
+    repo: InMemoryStore = Depends(get_store),
+) -> ChatResponse:
+    """Answer live venue traffic, partner-matching, team-run, and privacy questions in en, zh, or es."""
+    return generate_chat_response(payload, repo)
