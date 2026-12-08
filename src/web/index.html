@@ -15,16 +15,24 @@
     <header class="site-header" id="site-header">
       <div class="brand-block">
         <h1>Rally &amp; Rep</h1>
-        <p class="brand-subtitle">
+        <p class="brand-subtitle" id="brand-subtitle">
           Match with players at your skill tier, sync same-day workout splits or team runs, and check live court &amp; gym crowding before you head out.
         </p>
       </div>
 
-      <div class="profile-chip" id="active-user-chip" aria-label="Current Athlete Profile">
-        <div class="avatar-circle" id="user-avatar-initials">JC</div>
-        <div class="profile-meta">
-          <strong id="user-display-name">Jordan Chen</strong>
-          <span id="user-meta-summary">Midtown · 2 buddies in network</span>
+      <div class="header-right-controls">
+        <div class="lang-switcher" id="lang-switcher" role="group" aria-label="Language Selection">
+          <button type="button" class="lang-btn is-active" id="lang-btn-en" data-lang="en">EN</button>
+          <button type="button" class="lang-btn" id="lang-btn-zh" data-lang="zh">中文</button>
+          <button type="button" class="lang-btn" id="lang-btn-es" data-lang="es">ES</button>
+        </div>
+
+        <div class="profile-chip" id="active-user-chip" aria-label="Current Athlete Profile">
+          <div class="avatar-circle" id="user-avatar-initials">JC</div>
+          <div class="profile-meta">
+            <strong id="user-display-name">Jordan Chen</strong>
+            <span id="user-meta-summary">Midtown · 2 buddies in network</span>
+          </div>
         </div>
       </div>
     </header>
@@ -93,13 +101,13 @@
         <div class="matcher-grid">
           <aside class="panel-card" aria-label="Sport Preferences and Session Search">
             <h2 class="section-title" id="pref-form-heading">Your Session Plan</h2>
-            <p class="section-desc">
+            <p class="section-desc" id="pref-form-desc">
               Set your preferences first. Our deterministic scorer ranks partners (0–100) by skill proximity, time overlap, venue distance band, and game/workout plan.
             </p>
 
             <form class="form-stack" id="match-search-form">
               <div class="field-group">
-                <label for="input-sport">Sport / Activity</label>
+                <label for="input-sport" id="label-input-sport">Sport / Activity</label>
                 <select id="input-sport" name="sport">
                   <option value="basketball">Basketball</option>
                   <option value="golf">Golf</option>
@@ -109,7 +117,7 @@
               </div>
 
               <div class="field-group">
-                <label>Skill Level Tier (1–5)</label>
+                <label id="label-skill-tier">Skill Level Tier (1–5)</label>
                 <div class="skill-tier-row" id="skill-tier-selector" role="radiogroup" aria-label="Skill Tier">
                   <button type="button" class="skill-tier-btn" id="skill-btn-1" data-skill="1">1</button>
                   <button type="button" class="skill-tier-btn" id="skill-btn-2" data-skill="2">2</button>
@@ -117,32 +125,32 @@
                   <button type="button" class="skill-tier-btn" id="skill-btn-4" data-skill="4">4</button>
                   <button type="button" class="skill-tier-btn" id="skill-btn-5" data-skill="5">5</button>
                 </div>
-                <span class="skill-caption" id="skill-tier-caption">Tier 3 — Intermediate recreational player</span>
+                <span class="skill-caption" id="skill-tier-caption">Tier 3 — Intermediate regular player</span>
               </div>
 
               <div class="field-row">
                 <div class="field-group">
-                  <label for="input-start-time">Available From</label>
+                  <label for="input-start-time" id="label-start-time">Available From</label>
                   <input type="time" id="input-start-time" name="start_time" value="18:00" required />
                 </div>
                 <div class="field-group">
-                  <label for="input-end-time">Available Until</label>
+                  <label for="input-end-time" id="label-end-time">Available Until</label>
                   <input type="time" id="input-end-time" name="end_time" value="20:00" required />
                 </div>
               </div>
 
               <div class="field-group">
-                <label for="input-venue">Preferred Venue</label>
+                <label for="input-venue" id="label-input-venue">Preferred Venue</label>
                 <select id="input-venue" name="venue_id"></select>
               </div>
 
               <div class="field-group">
-                <label for="input-format">Game Format / Session Style</label>
+                <label for="input-format" id="label-input-format">Game Format / Session Style</label>
                 <select id="input-format" name="format"></select>
               </div>
 
               <div class="field-group">
-                <label for="input-training-plan">Today's Focus / Muscle Group Plan</label>
+                <label for="input-training-plan" id="label-input-plan">Today's Focus / Muscle Group Plan</label>
                 <select id="input-training-plan" name="training_plan"></select>
               </div>
 
@@ -166,8 +174,8 @@
       <section class="workspace-panel" id="panel-occupancy" role="tabpanel" aria-labelledby="tab-btn-occupancy">
         <div class="consent-bar" id="privacy-consent-bar">
           <div class="consent-copy">
-            <strong>Opt-In Venue Check-In Sharing</strong>
-            <p>
+            <strong id="consent-title">Opt-In Venue Check-In Sharing</strong>
+            <p id="consent-desc">
               Off by default for your privacy. Raw GPS coordinates are never exposed — check-ins only update aggregate venue headcount and expire automatically after 90 minutes.
             </p>
           </div>
@@ -193,8 +201,8 @@
           <section aria-label="Open Team Runs and Group Sessions">
             <div class="sessions-header">
               <div>
-                <h2 class="section-title">Open Team Runs, Tee Times &amp; Gym Pairs</h2>
-                <p class="section-desc" style="margin-bottom: 0;">
+                <h2 class="section-title" id="sessions-heading">Open Team Runs, Tee Times &amp; Gym Pairs</h2>
+                <p class="section-desc" id="sessions-desc" style="margin-bottom: 0;">
                   Need teammates for 5v5 basketball, a golf foursome, doubles pickleball, or a squat spotter? Join an open roster or start one.
                 </p>
               </div>
@@ -204,9 +212,9 @@
             </div>
 
             <form class="host-form-box form-stack" id="host-session-form" hidden>
-              <h3 class="section-title">Host a New Open Session</h3>
+              <h3 class="section-title" id="host-form-heading">Host a New Open Session</h3>
               <div class="field-group">
-                <label for="host-title">Session Title</label>
+                <label for="host-title" id="label-host-title">Session Title</label>
                 <input
                   type="text"
                   id="host-title"
@@ -216,7 +224,7 @@
               </div>
               <div class="field-row">
                 <div class="field-group">
-                  <label for="host-sport">Sport</label>
+                  <label for="host-sport" id="label-host-sport">Sport</label>
                   <select id="host-sport">
                     <option value="basketball">Basketball</option>
                     <option value="golf">Golf</option>
@@ -225,32 +233,32 @@
                   </select>
                 </div>
                 <div class="field-group">
-                  <label for="host-venue">Venue</label>
+                  <label for="host-venue" id="label-host-venue">Venue</label>
                   <select id="host-venue"></select>
                 </div>
               </div>
               <div class="field-row">
                 <div class="field-group">
-                  <label for="host-format">Format</label>
+                  <label for="host-format" id="label-host-format">Format</label>
                   <input type="text" id="host-format" value="5v5" required />
                 </div>
                 <div class="field-group">
-                  <label for="host-max-players">Total Spots Needed</label>
+                  <label for="host-max-players" id="label-host-spots">Total Spots Needed</label>
                   <input type="number" id="host-max-players" min="2" max="20" value="10" required />
                 </div>
               </div>
               <div class="field-row">
                 <div class="field-group">
-                  <label for="host-start">Start Time</label>
+                  <label for="host-start" id="label-host-start">Start Time</label>
                   <input type="time" id="host-start" value="18:00" required />
                 </div>
                 <div class="field-group">
-                  <label for="host-end">End Time</label>
+                  <label for="host-end" id="label-host-end">End Time</label>
                   <input type="time" id="host-end" value="20:00" required />
                 </div>
               </div>
               <div class="field-group">
-                <label for="host-notes">Session Notes / Plan</label>
+                <label for="host-notes" id="label-host-notes">Session Notes / Plan</label>
                 <input
                   type="text"
                   id="host-notes"
@@ -267,8 +275,8 @@
           </section>
 
           <aside class="panel-card" aria-label="My Connected Sports Network">
-            <h2 class="section-title">Your Buddy Network</h2>
-            <p class="section-desc">
+            <h2 class="section-title" id="network-heading">Your Buddy Network</h2>
+            <p class="section-desc" id="network-desc">
               Trusted teammates, foursome regulars, and workout spotters you have connected with.
             </p>
             <div class="network-list" id="buddy-network-list"></div>
@@ -278,6 +286,47 @@
     </main>
   </div>
 
+  <!-- FLOATING IN-APP ASSISTANT CHATBOT -->
+  <aside class="chatbot-widget" id="chatbot-widget" aria-label="In-App Sports Assistant">
+    <div class="chatbot-panel" id="chatbot-panel" role="dialog" aria-labelledby="chatbot-title" hidden>
+      <div class="chatbot-header">
+        <div class="chatbot-header-copy">
+          <strong id="chatbot-title">Rally &amp; Rep Assistant</strong>
+          <span id="chatbot-subtitle">Live venue traffic &amp; app navigation</span>
+        </div>
+        <button type="button" class="chatbot-close-btn" id="chatbot-close-btn" aria-label="Close assistant">
+          &times;
+        </button>
+      </div>
+
+      <div class="chatbot-messages" id="chatbot-messages" aria-live="polite"></div>
+
+      <div class="chatbot-suggestions" id="chatbot-suggestions"></div>
+
+      <form class="chatbot-form" id="chatbot-form">
+        <input
+          type="text"
+          id="chatbot-input"
+          placeholder="Ask about gym/pickleball traffic or how to find a partner..."
+          autocomplete="off"
+          required
+        />
+        <button type="submit" class="btn-primary" id="chatbot-send-btn">Send</button>
+      </form>
+    </div>
+
+    <button
+      type="button"
+      class="chatbot-launcher-btn"
+      id="chatbot-toggle-btn"
+      aria-expanded="false"
+      aria-controls="chatbot-panel"
+    >
+      <span id="chatbot-launcher-label">Ask Assistant</span>
+    </button>
+  </aside>
+
+  <script src="/static/i18n.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

@@ -1,19 +1,12 @@
 /* ==========================================================================
    Rally & Rep — Interactive Frontend Client (Vanilla ES2022)
-   Connects to FastAPI endpoints for Preferences, Matching, Occupancy & Squads
+   Supports 3 Languages (EN / 中文 / ES) + Grounded In-App Assistant Chatbot
    ========================================================================== */
 
 const CURRENT_USER_ID = "u_me";
 
-const SKILL_DESCRIPTIONS = {
-  1: "Tier 1 — Beginner / learning fundamentals",
-  2: "Tier 2 — Casual recreational participant",
-  3: "Tier 3 — Intermediate regular player",
-  4: "Tier 4 — Advanced / club-level competitor",
-  5: "Tier 5 — Competitive / tournament intensity",
-};
-
 const state = {
+  lang: "en",
   activeSport: "basketball",
   filterVenuesBySport: true,
   activeTab: "matcher",
@@ -25,13 +18,33 @@ const state = {
   sessions: [],
   connections: [],
   activeCheckin: null, // { id, venue_id }
+  chatOpen: false,
+  chatHistory: [], // [{ role: 'bot' | 'user', text: string, actions?: [] }]
 };
+
+function t() {
+  return window.RallyI18n.I18N_DICTIONARY[state.lang] || window.RallyI18n.I18N_DICTIONARY.en;
+}
 
 function formatSlug(slug) {
   if (!slug) return "";
+  if (state.lang !== "en") {
+    const localized = window.RallyI18n.SLUG_TRANSLATIONS[state.lang]?.[slug];
+    if (localized) return localized;
+    const sportLocalized = t().sports?.[slug];
+    if (sportLocalized) return sportLocalized;
+  }
   return slug
     .replace(/_/g, " ")
     .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+function sportDisplayName(sport) {
+  return t().sports?.[sport] || state.catalog[sport]?.label || formatSlug(sport);
+}
+
+function statusDisplayName(status) {
+  return t().statusLabels?.[status] || status;
 }
 
 function initialsFromName(name) {
@@ -71,10 +84,147 @@ async function apiFetch(path, options = {}) {
   return data;
 }
 
+/* --- Language / i18n Application --- */
+
+function applyStaticTranslations() {
+  const dict = t();
+  document.documentElement.lang = state.lang;
+
+  document.querySelectorAll(".lang-btn").forEach((btn) => {
+    btn.classList.toggle("is-active", btn.dataset.lang === state.lang);
+  });
+
+  document.getElementById("brand-subtitle").textContent = dict.brandSubtitle;
+
+  // Sport pills & sport select options
+  ["basketball", "golf", "pickleball", "workout"].forEach((sp) => {
+    const pill = document.getElementById(`sport-pill-${sp}`);
+    if (pill) pill.textContent = dict.sports[sp];
+  });
+
+  ["input-sport", "host-sport"].forEach((selectId) => {
+    const sel = document.getElementById(selectId);
+    if (!sel) return;
+    Array.from(sel.options).forEach((opt) => {
+      if (dict.sports[opt.value]) opt.textContent = dict.sports[opt.value];
+    });
+  });
+
+  // Workspace tabs
+  document.getElementById("tab-btn-matcher").textContent = dict.tabs.matcher;
+  document.getElementById("tab-btn-occupancy").textContent = dict.tabs.occupancy;
+  document.getElementById("tab-btn-sessions").textContent = dict.tabs.sessions;
+
+  // Matcher form labels
+  document.getElementById("pref-form-heading").textContent = dict.prefHeading;
+  document.getElementById("pref-form-desc").textContent = dict.prefDesc;
+  document.getElementById("label-input-sport").textContent = dict.labelSport;
+  document.getElementById("label-skill-tier").textContent = dict.labelSkill;
+  document.getElementById("label-start-time").textContent = dict.labelFrom;
+  document.getElementById("label-end-time").textContent = dict.labelUntil;
+  document.getElementById("label-input-venue").textContent = dict.labelVenue;
+  document.getElementById("label-input-format").textContent = dict.labelFormat;
+  document.getElementById("label-input-plan").textContent = dict.labelPlan;
+  document.getElementById("btn-find-matches").textContent = dict.btnFindMatches;
+
+  // Occupancy consent labels
+  document.getElementById("consent-title").textContent = dict.consentTitle;
+  document.getElementById("consent-desc").textContent = dict.consentDesc;
+
+  // Team sessions & network labels
+  document.getElementById("sessions-heading").textContent = dict.sessionsHeading;
+  document.getElementById("sessions-desc").textContent = dict.sessionsDesc;
+  document.getElementById("btn-toggle-host-form").textContent = dict.btnHostToggle;
+  document.getElementById("host-form-heading").textContent = dict.hostFormHeading;
+  document.getElementById("label-host-title").textContent = dict.hostTitleLabel;
+  document.getElementById("host-title").placeholder = dict.hostTitlePlaceholder;
+  document.getElementById("label-host-sport").textContent = dict.hostSportLabel;
+  document.getElementById("label-host-venue").textContent = dict.hostVenueLabel;
+  document.getElementById("label-host-format").textContent = dict.hostFormatLabel;
+  document.getElementById("label-host-spots").textContent = dict.hostSpotsLabel;
+  document.getElementById("label-host-start").textContent = dict.hostStartLabel;
+  document.getElementById("label-host-end").textContent = dict.hostEndLabel;
+  document.getElementById("label-host-notes").textContent = dict.hostNotesLabel;
+  document.getElementById("host-notes").placeholder = dict.hostNotesPlaceholder;
+  document.getElementById("btn-submit-host-session").textContent = dict.btnPublishSession;
+  document.getElementById("btn-cancel-host-session").textContent = dict.btnCancel;
+  document.getElementById("network-heading").textContent = dict.networkHeading;
+  document.getElementById("network-desc").textContent = dict.networkDesc;
+
+  // Chatbot labels
+  document.getElementById("chatbot-launcher-label").textContent = dict.chatLauncher;
+  document.getElementById("chatbot-title").textContent = dict.chatTitle;
+  document.getElementById("chatbot-subtitle").textContent = dict.chatSubtitle;
+  document.getElementById("chatbot-input").placeholder = dict.chatPlaceholder;
+  document.getElementById("chatbot-send-btn").textContent = dict.chatSend;
+
+  setSkillSelection(state.selectedSkill);
+}
+
+function setLanguage(lang) {
+  if (!["en", "zh", "es"].includes(lang)) return;
+  state.lang = lang;
+  try {
+    window.localStorage.setItem("rally_rep_lang", lang);
+  } catch (_) {
+    // ignore storage restrictions
+  }
+  applyStaticTranslations();
+  renderUserHeader();
+  renderConsentToggle();
+  refreshDynamicDropdownLabels();
+  renderMatches();
+  renderVenues();
+  renderSessions();
+  renderNetwork();
+
+  if (state.chatHistory.length <= 1) {
+    state.chatHistory = [{ role: "bot", text: t().chatWelcome, actions: [] }];
+  }
+  renderChatMessages();
+  renderChatSuggestions(t().chatQuickPrompts);
+}
+
+function refreshDynamicDropdownLabels() {
+  const dict = t();
+  const venueSelect = document.getElementById("input-venue");
+  const prevVenue = venueSelect.value;
+  const sportVenues = state.venues.filter((v) => v.supported_sports.includes(state.activeSport));
+  venueSelect.innerHTML = [
+    `<option value="">${dict.anyVenue}</option>`,
+    ...sportVenues.map(
+      (v) => `<option value="${v.id}">${v.name} — ${v.area} (${statusDisplayName(v.status)})</option>`
+    ),
+  ].join("");
+  venueSelect.value = prevVenue;
+
+  const meta = state.catalog[state.activeSport] || { formats: [], training_plans: [] };
+  const formatSelect = document.getElementById("input-format");
+  const prevFormat = formatSelect.value;
+  formatSelect.innerHTML = [
+    `<option value="">${dict.anyFormat}</option>`,
+    ...meta.formats.map((f) => `<option value="${f}">${formatSlug(f)}</option>`),
+  ].join("");
+  formatSelect.value = prevFormat;
+
+  const planSelect = document.getElementById("input-training-plan");
+  const prevPlan = planSelect.value;
+  planSelect.innerHTML = [
+    `<option value="">${dict.anyPlan}</option>`,
+    ...meta.training_plans.map((p) => `<option value="${p}">${formatSlug(p)}</option>`),
+  ].join("");
+  planSelect.value = prevPlan;
+}
+
 /* --- Data Loading & Synchronization --- */
 
 async function bootstrap() {
   bindEvents();
+  state.chatHistory = [{ role: "bot", text: t().chatWelcome, actions: [] }];
+  applyStaticTranslations();
+  renderChatMessages();
+  renderChatSuggestions(t().chatQuickPrompts);
+
   try {
     const [catalogRes, userRes, venuesRes, connectionsRes, sessionsRes] = await Promise.all([
       apiFetch("/catalog/sports"),
@@ -111,9 +261,10 @@ function renderUserHeader() {
     state.currentUser.display_name
   );
   const count = state.connections.length;
-  document.getElementById("user-meta-summary").textContent = `${state.currentUser.home_area} · ${count} ${
-    count === 1 ? "buddy" : "buddies"
-  } in network`;
+  document.getElementById("user-meta-summary").textContent = t().buddiesCount(
+    state.currentUser.home_area,
+    count
+  );
 }
 
 function renderConsentToggle() {
@@ -121,7 +272,7 @@ function renderConsentToggle() {
   const checkbox = document.getElementById("toggle-location-consent");
   const label = document.getElementById("consent-status-label");
   checkbox.checked = Boolean(state.currentUser.location_sharing_enabled);
-  label.textContent = checkbox.checked ? "Opted In (90m TTL)" : "Sharing Disabled";
+  label.textContent = checkbox.checked ? t().consentOn : t().consentOff;
 }
 
 function setSkillSelection(tier) {
@@ -130,7 +281,7 @@ function setSkillSelection(tier) {
     btn.classList.toggle("is-selected", Number(btn.dataset.skill) === state.selectedSkill);
   });
   document.getElementById("skill-tier-caption").textContent =
-    SKILL_DESCRIPTIONS[state.selectedSkill] || "";
+    t().skillDescriptions[state.selectedSkill] || "";
 }
 
 function populateHostVenueOptions(sport) {
@@ -144,6 +295,7 @@ function populateHostVenueOptions(sport) {
 
 function syncFormWithSport(sport) {
   state.activeSport = sport;
+  const dict = t();
 
   document.querySelectorAll(".sport-pill").forEach((pill) => {
     pill.classList.toggle("is-active", pill.dataset.sport === sport);
@@ -153,25 +305,24 @@ function syncFormWithSport(sport) {
   const meta = state.catalog[sport] || { formats: [], training_plans: [] };
   const savedPref = (state.currentUser?.preferences || []).find((p) => p.sport === sport);
 
-  // Venue options supporting this sport (+ Flexible option)
   const venueSelect = document.getElementById("input-venue");
   const sportVenues = state.venues.filter((v) => v.supported_sports.includes(sport));
   venueSelect.innerHTML = [
-    `<option value="">Any / Flexible Venue</option>`,
-    ...sportVenues.map((v) => `<option value="${v.id}">${v.name} — ${v.area} (${v.status})</option>`),
+    `<option value="">${dict.anyVenue}</option>`,
+    ...sportVenues.map(
+      (v) => `<option value="${v.id}">${v.name} — ${v.area} (${statusDisplayName(v.status)})</option>`
+    ),
   ].join("");
 
-  // Format options
   const formatSelect = document.getElementById("input-format");
   formatSelect.innerHTML = [
-    `<option value="">Any Format</option>`,
+    `<option value="">${dict.anyFormat}</option>`,
     ...meta.formats.map((f) => `<option value="${f}">${formatSlug(f)}</option>`),
   ].join("");
 
-  // Training / Muscle Group Plan options
   const planSelect = document.getElementById("input-training-plan");
   planSelect.innerHTML = [
-    `<option value="">Open / Flexible Plan</option>`,
+    `<option value="">${dict.anyPlan}</option>`,
     ...meta.training_plans.map((p) => `<option value="${p}">${formatSlug(p)}</option>`),
   ].join("");
 
@@ -203,21 +354,21 @@ function syncFormWithSport(sport) {
 }
 
 function renderMatches() {
+  const dict = t();
   const listEl = document.getElementById("match-results-list");
   const countEl = document.getElementById("match-results-count");
-  const sportLabel = state.catalog[state.activeSport]?.label || formatSlug(state.activeSport);
+  const sportLabel = sportDisplayName(state.activeSport);
 
-  document.getElementById("match-results-heading").textContent = `Compatible ${sportLabel} Buddies`;
-  countEl.textContent = `${state.matches.length} ${
-    state.matches.length === 1 ? "partner" : "partners"
-  } matched`;
+  document.getElementById("match-results-heading").textContent =
+    dict.compatibleBuddiesHeading(sportLabel);
+  countEl.textContent = dict.partnersMatchedCount(state.matches.length);
 
   if (!state.matches.length) {
     listEl.innerHTML = `
       <div class="empty-state">
-        <strong>No overlapping partners for this exact window yet.</strong>
+        <strong>${dict.emptyMatchesTitle}</strong>
         <p style="margin: 0.4rem 0 0; font-size: 0.88rem;">
-          Try widening your availability window or check Open Team Runs to host a session!
+          ${dict.emptyMatchesDesc}
         </p>
       </div>
     `;
@@ -227,29 +378,30 @@ function renderMatches() {
   listEl.innerHTML = state.matches
     .map((m) => {
       const venueInfo = m.venue_name ? `${m.venue_name}` : m.home_area;
-      const planBadge = m.training_plan ? ` · Plan: ${formatSlug(m.training_plan)}` : "";
+      const planBadge = m.training_plan ? ` · ${dict.planWord}: ${formatSlug(m.training_plan)}` : "";
       const formatBadge = m.format ? ` · ${formatSlug(m.format)}` : "";
       const reasonsHtml = m.match_reasons
-        .map((r) => `<span class="reason-tag">${r}</span>`)
+        .map((r) => `<span class="reason-tag">${window.RallyI18n.translateReason(r, state.lang)}</span>`)
         .join("");
+      const distLabel = window.RallyI18n.translateDistanceBand(m.distance_band, state.lang);
 
       const actionBtn = m.in_network
-        ? `<button type="button" class="btn-secondary is-connected" disabled>In Network</button>`
-        : `<button type="button" class="btn-secondary js-connect-btn" data-buddy-id="${m.candidate_id}" data-buddy-name="${m.display_name}">+ Connect Buddy</button>`;
+        ? `<button type="button" class="btn-secondary is-connected" disabled>${dict.inNetwork}</button>`
+        : `<button type="button" class="btn-secondary js-connect-btn" data-buddy-id="${m.candidate_id}" data-buddy-name="${m.display_name}">${dict.connectBuddy}</button>`;
 
       return `
         <article class="match-card" id="match-card-${m.candidate_id}">
           <div class="score-dial" aria-label="Compatibility score ${m.score} out of 100">
             <strong>${m.score}</strong>
-            <span>Match</span>
+            <span>${dict.matchDialLabel}</span>
           </div>
           <div class="match-body">
             <h3>
               ${m.display_name}
-              <span class="distance-badge">${m.distance_band}</span>
+              <span class="distance-badge">${distLabel}</span>
             </h3>
             <p class="match-subline">
-              Tier ${m.skill_level} · Window ${m.window} (${m.overlap_minutes}m overlap) · ${venueInfo}${formatBadge}${planBadge}
+              ${dict.tierWord} ${m.skill_level} · ${dict.windowWord} ${m.window} (${dict.overlapShort(m.overlap_minutes)}) · ${venueInfo}${formatBadge}${planBadge}
             </p>
             <div class="reason-tags">${reasonsHtml}</div>
           </div>
@@ -261,20 +413,21 @@ function renderMatches() {
 }
 
 function renderVenues() {
+  const dict = t();
   const grid = document.getElementById("venues-grid");
   const filterBtn = document.getElementById("btn-show-all-venues");
-  const sportLabel = state.catalog[state.activeSport]?.label || formatSlug(state.activeSport);
+  const sportLabel = sportDisplayName(state.activeSport);
 
   const visible = state.filterVenuesBySport
     ? state.venues.filter((v) => v.supported_sports.includes(state.activeSport))
     : state.venues;
 
   document.getElementById("venues-section-heading").textContent = state.filterVenuesBySport
-    ? `Live ${sportLabel} Venues`
-    : "All Local Courts, Courses & Gyms";
+    ? dict.liveSportVenuesHeading(sportLabel)
+    : dict.allVenuesHeading;
   filterBtn.textContent = state.filterVenuesBySport
-    ? `Show All ${state.venues.length} Venues`
-    : `Filter by ${sportLabel}`;
+    ? dict.showAllVenuesBtn(state.venues.length)
+    : dict.filterBySportBtn(sportLabel);
 
   grid.innerHTML = visible
     .map((v) => {
@@ -286,8 +439,8 @@ function renderVenues() {
         .join("");
 
       const actionHtml = isCheckedInHere
-        ? `<button type="button" class="btn-clay js-checkout-btn" id="btn-checkout-${v.id}" data-checkin-id="${state.activeCheckin.id}">Check Out Now</button>`
-        : `<button type="button" class="btn-secondary js-checkin-btn" id="btn-checkin-${v.id}" data-venue-id="${v.id}">Check In Here</button>`;
+        ? `<button type="button" class="btn-clay js-checkout-btn" id="btn-checkout-${v.id}" data-checkin-id="${state.activeCheckin.id}">${dict.checkOutNow}</button>`
+        : `<button type="button" class="btn-secondary js-checkin-btn" id="btn-checkin-${v.id}" data-venue-id="${v.id}">${dict.checkInHere}</button>`;
 
       return `
         <article class="venue-card" id="venue-card-${v.id}">
@@ -295,15 +448,15 @@ function renderVenues() {
             <div class="venue-top">
               <div>
                 <h3>${v.name}</h3>
-                <div class="venue-area">${v.area} · Supports ${v.supported_sports.map(formatSlug).join(", ")}</div>
+                <div class="venue-area">${v.area} · ${dict.supportsLabel} ${v.supported_sports.map(sportDisplayName).join(", ")}</div>
               </div>
-              <span class="status-badge status-${v.status}">${v.status}</span>
+              <span class="status-badge status-${v.status}">${statusDisplayName(v.status)}</span>
             </div>
 
             <div class="meter-block" style="margin-top: 0.85rem;">
               <div class="meter-labels">
-                <span><strong>${v.active_count}</strong> / ${v.capacity} active athletes</span>
-                <span><strong>${v.utilization_pct}%</strong> capacity</span>
+                <span>${dict.activeAthletes(v.active_count, v.capacity)}</span>
+                <span>${dict.capacityPct(v.utilization_pct)}</span>
               </div>
               <div class="meter-track">
                 <div class="meter-fill status-${v.status}" style="width: ${clampedPct}%;"></div>
@@ -314,7 +467,7 @@ function renderVenues() {
           </div>
 
           <div class="venue-footer">
-            <span class="ttl-note">Auto-expires after 90 min</span>
+            <span class="ttl-note">${dict.ttlNote}</span>
             ${actionHtml}
           </div>
         </article>
@@ -324,6 +477,7 @@ function renderVenues() {
 }
 
 function renderSessions() {
+  const dict = t();
   const listEl = document.getElementById("team-sessions-list");
   const filtered = state.sessions.filter((s) => s.sport === state.activeSport);
   const items = filtered.length ? filtered : state.sessions;
@@ -336,11 +490,11 @@ function renderSessions() {
 
       let ctaBtn = "";
       if (joined) {
-        ctaBtn = `<button type="button" class="btn-secondary js-leave-session" data-session-id="${s.id}">Leave Roster</button>`;
+        ctaBtn = `<button type="button" class="btn-secondary js-leave-session" data-session-id="${s.id}">${dict.leaveRoster}</button>`;
       } else if (openSpots === 0) {
-        ctaBtn = `<button type="button" class="btn-secondary" disabled>Roster Full</button>`;
+        ctaBtn = `<button type="button" class="btn-secondary" disabled>${dict.rosterFull}</button>`;
       } else {
-        ctaBtn = `<button type="button" class="btn-primary js-join-session" data-session-id="${s.id}">Join Squad</button>`;
+        ctaBtn = `<button type="button" class="btn-primary js-join-session" data-session-id="${s.id}">${dict.joinSquad}</button>`;
       }
 
       return `
@@ -349,16 +503,16 @@ function renderSessions() {
             <div>
               <h3>${s.title}</h3>
               <div class="session-meta">
-                ${formatSlug(s.sport)} (${formatSlug(s.format)}) · ${s.venue_name} · ${s.window} · Skill Tier ${s.skill_min}–${s.skill_max}
+                ${sportDisplayName(s.sport)} (${formatSlug(s.format)}) · ${s.venue_name} · ${s.window} · ${dict.tierWord} ${s.skill_min}–${s.skill_max}
               </div>
             </div>
             <span class="spots-pill ${openSpots === 0 ? "is-full" : ""}">
-              ${filled}/${s.max_players} Players (${openSpots} open)
+              ${dict.playersOpenPill(filled, s.max_players, openSpots)}
             </span>
           </div>
           ${s.notes ? `<p class="session-notes">${s.notes}</p>` : ""}
           <div class="session-roster">
-            <span class="roster-names">Roster: ${s.participant_names.join(", ")}</span>
+            <span class="roster-names">${dict.rosterPrefix}: ${s.participant_names.join(", ")}</span>
             ${ctaBtn}
           </div>
         </article>
@@ -368,15 +522,16 @@ function renderSessions() {
 }
 
 function renderNetwork() {
+  const dict = t();
   const netEl = document.getElementById("buddy-network-list");
   if (!state.connections.length) {
-    netEl.innerHTML = `<div class="empty-state">No buddies connected yet. Match with a partner to start your crew!</div>`;
+    netEl.innerHTML = `<div class="empty-state">${dict.emptyNetwork}</div>`;
     return;
   }
 
   netEl.innerHTML = state.connections
     .map((u) => {
-      const sportsList = u.preferences.map((p) => formatSlug(p.sport)).join(", ");
+      const sportsList = u.preferences.map((p) => sportDisplayName(p.sport)).join(", ");
       return `
         <div class="buddy-row">
           <div class="avatar-circle" style="width: 34px; height: 34px; font-size: 0.8rem;">
@@ -392,6 +547,97 @@ function renderNetwork() {
     .join("");
 }
 
+/* --- In-App Assistant Chatbot Rendering & Actions --- */
+
+function toggleChatPanel(forceState) {
+  state.chatOpen = typeof forceState === "boolean" ? forceState : !state.chatOpen;
+  const panel = document.getElementById("chatbot-panel");
+  const toggleBtn = document.getElementById("chatbot-toggle-btn");
+  panel.hidden = !state.chatOpen;
+  toggleBtn.setAttribute("aria-expanded", String(state.chatOpen));
+  if (state.chatOpen) {
+    document.getElementById("chatbot-input").focus();
+  }
+}
+
+function escapeHtml(raw) {
+  const div = document.createElement("div");
+  div.textContent = raw;
+  return div.innerHTML;
+}
+
+function renderChatMessages() {
+  const box = document.getElementById("chatbot-messages");
+  box.innerHTML = state.chatHistory
+    .map((entry) => {
+      const cls = entry.role === "user" ? "chat-msg chat-msg-user" : "chat-msg chat-msg-bot";
+      const actionsHtml =
+        entry.actions && entry.actions.length
+          ? `<div class="chat-actions-row">${entry.actions
+              .map(
+                (act) =>
+                  `<button type="button" class="chat-action-chip js-chat-nav" data-target-tab="${escapeHtml(
+                    act.target_tab
+                  )}" data-sport="${escapeHtml(act.sport || "")}">${escapeHtml(act.label)} &rarr;</button>`
+              )
+              .join("")}</div>`
+          : "";
+      return `<div class="${cls}">${escapeHtml(entry.text)}${actionsHtml}</div>`;
+    })
+    .join("");
+  box.scrollTop = box.scrollHeight;
+}
+
+function renderChatSuggestions(prompts) {
+  const bar = document.getElementById("chatbot-suggestions");
+  const list = prompts && prompts.length ? prompts : t().chatQuickPrompts;
+  bar.innerHTML = list
+    .map(
+      (p) =>
+        `<button type="button" class="chat-prompt-pill js-chat-prompt" data-prompt="${escapeHtml(
+          p
+        )}">${escapeHtml(p)}</button>`
+    )
+    .join("");
+}
+
+async function sendChatMessage(messageText) {
+  const trimmed = (messageText || "").trim();
+  if (!trimmed) return;
+
+  state.chatHistory.push({ role: "user", text: trimmed });
+  renderChatMessages();
+
+  try {
+    const res = await apiFetch("/chat", {
+      method: "POST",
+      body: JSON.stringify({
+        message: trimmed,
+        language: state.lang,
+        user_id: CURRENT_USER_ID,
+        active_sport: state.activeSport,
+      }),
+    });
+
+    state.chatHistory.push({
+      role: "bot",
+      text: res.reply,
+      actions: res.suggested_actions || [],
+    });
+    renderChatMessages();
+    if (res.follow_up_prompts && res.follow_up_prompts.length) {
+      renderChatSuggestions(res.follow_up_prompts);
+    }
+  } catch (err) {
+    state.chatHistory.push({
+      role: "bot",
+      text: `Error: ${err.message}`,
+      actions: [],
+    });
+    renderChatMessages();
+  }
+}
+
 /* --- Interactive Actions --- */
 
 async function runMatchSearch(savePreference = true) {
@@ -403,7 +649,7 @@ async function runMatchSearch(savePreference = true) {
   const trainingPlan = document.getElementById("input-training-plan").value || null;
 
   if (startTime >= endTime) {
-    showToast("Invalid time window: start time must be strictly before end time.", "error");
+    showToast(t().toastInvalidWindow, "error");
     return;
   }
 
@@ -442,7 +688,7 @@ async function runMatchSearch(savePreference = true) {
 
     renderMatches();
     if (savePreference) {
-      showToast(`Preferences saved — found ${state.matches.length} compatible partners.`, "success");
+      showToast(t().toastPrefSaved(state.matches.length), "success");
     }
   } catch (err) {
     showToast(err.message, "error");
@@ -456,12 +702,7 @@ async function handleToggleConsent(enabled) {
       body: JSON.stringify({ location_sharing_enabled: enabled }),
     });
     renderConsentToggle();
-    showToast(
-      enabled
-        ? "Opt-in venue sharing enabled. Your check-ins will auto-expire after 90 minutes."
-        : "Venue check-in sharing disabled.",
-      "success"
-    );
+    showToast(enabled ? t().toastConsentOn : t().toastConsentOff, "success");
   } catch (err) {
     showToast(err.message, "error");
     renderConsentToggle();
@@ -486,7 +727,7 @@ async function handleCheckIn(venueId) {
     state.activeCheckin = { id: res.id, venue_id: res.venue_id };
     state.venues = await apiFetch("/venues");
     renderVenues();
-    showToast("Checked in! Live venue occupancy updated (auto-expires in 90 min).", "success");
+    showToast(t().toastCheckedIn, "success");
   } catch (err) {
     showToast(err.message, "error");
   }
@@ -498,7 +739,7 @@ async function handleCheckOut(checkinId) {
     state.activeCheckin = null;
     state.venues = await apiFetch("/venues");
     renderVenues();
-    showToast("Checked out manually. Live occupancy updated.", "success");
+    showToast(t().toastCheckedOut, "success");
   } catch (err) {
     showToast(err.message, "error");
   }
@@ -517,7 +758,7 @@ async function handleConnectBuddy(buddyId, buddyName) {
     renderUserHeader();
     renderMatches();
     renderNetwork();
-    showToast(`Connected with ${buddyName}! Added to your Buddy Network.`, "success");
+    showToast(t().toastConnected(buddyName), "success");
   } catch (err) {
     showToast(err.message, "error");
   }
@@ -539,6 +780,14 @@ function switchTab(tabName) {
 
 function bindEvents() {
   document.getElementById("toast-close-btn").addEventListener("click", hideToast);
+
+  // Language switcher buttons (EN / 中文 / ES)
+  document.getElementById("lang-switcher").addEventListener("click", (e) => {
+    const btn = e.target.closest(".lang-btn");
+    if (btn && btn.dataset.lang) {
+      setLanguage(btn.dataset.lang);
+    }
+  });
 
   // Sport selector pills
   document.getElementById("sport-pills-group").addEventListener("click", async (e) => {
@@ -624,7 +873,7 @@ function bindEvents() {
     const start = document.getElementById("host-start").value;
     const end = document.getElementById("host-end").value;
     if (start >= end) {
-      showToast("Session start time must be before end time.", "error");
+      showToast(t().toastInvalidWindow, "error");
       return;
     }
     try {
@@ -645,7 +894,7 @@ function bindEvents() {
       hostForm.hidden = true;
       state.sessions = await apiFetch("/sessions");
       renderSessions();
-      showToast("Open session published! Teammates can now join your roster.", "success");
+      showToast(t().toastSessionPublished, "success");
     } catch (err) {
       showToast(err.message, "error");
     }
@@ -662,7 +911,7 @@ function bindEvents() {
         });
         state.sessions = await apiFetch("/sessions");
         renderSessions();
-        showToast("Joined the squad roster!", "success");
+        showToast(t().toastJoinedSquad, "success");
       } catch (err) {
         showToast(err.message, "error");
       }
@@ -677,10 +926,45 @@ function bindEvents() {
         });
         state.sessions = await apiFetch("/sessions");
         renderSessions();
-        showToast("Removed from session roster.", "info");
+        showToast(t().toastLeftSquad, "info");
       } catch (err) {
         showToast(err.message, "error");
       }
+    }
+  });
+
+  // Chatbot widget events
+  document.getElementById("chatbot-toggle-btn").addEventListener("click", () => toggleChatPanel());
+  document.getElementById("chatbot-close-btn").addEventListener("click", () => toggleChatPanel(false));
+
+  document.getElementById("chatbot-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = document.getElementById("chatbot-input");
+    const msg = input.value;
+    input.value = "";
+    await sendChatMessage(msg);
+  });
+
+  document.getElementById("chatbot-suggestions").addEventListener("click", async (e) => {
+    const pill = e.target.closest(".js-chat-prompt");
+    if (pill && pill.dataset.prompt) {
+      await sendChatMessage(pill.dataset.prompt);
+    }
+  });
+
+  document.getElementById("chatbot-messages").addEventListener("click", async (e) => {
+    const navChip = e.target.closest(".js-chat-nav");
+    if (!navChip) return;
+    const targetTab = navChip.dataset.targetTab;
+    const targetSport = navChip.dataset.sport;
+    if (targetSport && ["basketball", "golf", "pickleball", "workout"].includes(targetSport)) {
+      syncFormWithSport(targetSport);
+      renderVenues();
+      renderSessions();
+      await runMatchSearch(false);
+    }
+    if (targetTab) {
+      switchTab(targetTab);
     }
   });
 }
