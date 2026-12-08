@@ -1,5 +1,14 @@
 #!/usr/bin/env python3
-"""Performance benchmark runner reporting p50, p95, p99 latency and throughput."""
+"""Performance & Stress Benchmark Runner.
+
+Measures and reports for every core endpoint and high-concurrency stress wave:
+- Minimum latency (ms)
+- Average latency (ms)
+- Median latency (ms)
+- Maximum latency (ms)
+- Number of failed requests
+- Throughput (requests / sec)
+"""
 
 from __future__ import annotations
 
@@ -9,10 +18,11 @@ import statistics
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -22,15 +32,160 @@ import uvicorn
 
 from src.api.routes import get_store
 from src.main import create_app
-from src.models.schemas import MatchCandidate, MatchRequest, Venue, VenueCheckIn
-from src.services.matcher import search_matches
-from src.services.occupancy import compute_venue_occupancy
 from src.store import InMemoryStore
 
 
-def percentile(sorted_vals: list[float], pct: float) -> float:
-    idx = max(0, min(len(sorted_vals) - 1, int(round(pct * len(sorted_vals))) - 1))
-    return sorted_vals[idx]
+def run_endpoint_benchmark(
+    base_url: str,
+    name: str,
+    method: str,
+    path: str,
+    body: dict[str, Any] | None,
+    total_requests: int,
+    concurrency: int,
+) -> dict[str, Any]:
+    raw_payload = json.dumps(body).encode("utf-8") if body is not None else None
+    headers = {"Content-Type": "application/json"} if raw_payload is not None else {}
+
+    latencies: list[float] = []
+    failed_requests = 0
+    lock = threading.Lock()
+
+    # Single warm-up request
+    warm_req = urllib.request.Request(f"{base_url}{path}", data=raw_payload, headers=headers, method=method)
+    with urllib.request.urlopen(warm_req, timeout=5.0) as r:
+        r.read()
+
+    def _hit(_: int) -> None:
+        nonlocal failed_requests
+        req = urllib.request.Request(f"{base_url}{path}", data=raw_payload, headers=headers, method=method)
+        t0 = time.perf_counter()
+        ok = False
+        try:
+            with urllib.request.urlopen(req, timeout=8.0) as resp:
+                resp.read()
+                ok = 200 <= resp.status < 300
+        except Exception:
+            ok = False
+        dt_ms = (time.perf_counter() - t0) * 1000.0
+        with lock:
+            latencies.append(dt_ms)
+            if not ok:
+                failed_requests += 1
+
+    wall_t0 = time.perf_counter()
+    with ThreadPoolExecutor(max_workers=concurrency) as pool:
+        list(pool.map(_hit, range(total_requests)))
+    wall_s = time.perf_counter() - wall_t0
+
+    return {
+        "workload": name,
+        "requests": total_requests,
+        "concurrency": concurrency,
+        "min_ms": round(min(latencies), 2),
+        "avg_ms": round(statistics.mean(latencies), 2),
+        "median_ms": round(statistics.median(latencies), 2),
+        "max_ms": round(max(latencies), 2),
+        "failed": failed_requests,
+        "rps": round(total_requests / wall_s, 1),
+    }
+
+
+def run_mixed_stress_wave(base_url: str, total_requests: int = 600, concurrency: int = 40) -> dict[str, Any]:
+    """High-concurrency mixed read/write/chat stress wave simulating simultaneous active users."""
+    latencies: list[float] = []
+    failed_requests = 0
+    lock = threading.Lock()
+
+    def _user_op(i: int) -> None:
+        nonlocal failed_requests
+        t0 = time.perf_counter()
+        ok = False
+        try:
+            bucket = i % 4
+            if bucket == 0:
+                req = urllib.request.Request(f"{base_url}/venues/pb_01/occupancy", method="GET")
+                with urllib.request.urlopen(req, timeout=8.0) as r:
+                    r.read()
+                    ok = r.status == 200
+            elif bucket == 1:
+                data = json.dumps(
+                    {
+                        "sport": "basketball",
+                        "skill": 3,
+                        "format": "5v5",
+                        "window": "18:00-20:00",
+                        "venue": "court_01",
+                    }
+                ).encode("utf-8")
+                req = urllib.request.Request(
+                    f"{base_url}/matches/search",
+                    data=data,
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=8.0) as r:
+                    r.read()
+                    ok = r.status == 200
+            elif bucket == 2:
+                prompts = [
+                    ("en", "How busy are the pickleball courts right now?"),
+                    ("zh", "现在哪个健身房最空闲？"),
+                    ("es", "¿Cómo encuentro un compañero de entrenamiento?"),
+                ]
+                lg, msg = prompts[i % 3]
+                data = json.dumps({"message": msg, "language": lg}).encode("utf-8")
+                req = urllib.request.Request(
+                    f"{base_url}/chat",
+                    data=data,
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=8.0) as r:
+                    r.read()
+                    ok = r.status == 200
+            else:
+                data = json.dumps(
+                    {
+                        "venue_id": "gym_01",
+                        "user_id": f"stress_athlete_{i % 60}",
+                        "sport": "workout",
+                    }
+                ).encode("utf-8")
+                req = urllib.request.Request(
+                    f"{base_url}/checkins",
+                    data=data,
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=8.0) as r:
+                    r.read()
+                    ok = r.status == 201
+        except Exception:
+            ok = False
+
+        dt_ms = (time.perf_counter() - t0) * 1000.0
+        with lock:
+            latencies.append(dt_ms)
+            if not ok:
+                failed_requests += 1
+
+    wall_t0 = time.perf_counter()
+    with ThreadPoolExecutor(max_workers=concurrency) as pool:
+        list(pool.map(_user_op, range(total_requests)))
+    wall_s = time.perf_counter() - wall_t0
+
+    return {
+        "workload": f"Mixed Stress ({concurrency} concurrent users)",
+        "requests": total_requests,
+        "concurrency": concurrency,
+        "min_ms": round(min(latencies), 2),
+        "avg_ms": round(statistics.mean(latencies), 2),
+        "median_ms": round(statistics.median(latencies), 2),
+        "max_ms": round(max(latencies), 2),
+        "failed": failed_requests,
+        "rps": round(total_requests / wall_s, 1),
+    }
 
 
 def main() -> int:
@@ -53,105 +208,72 @@ def main() -> int:
 
     base_url = f"http://127.0.0.1:{port}"
 
-    def bench_http(name: str, method: str, path: str, body: dict | None, total: int, workers: int) -> dict:
-        data = json.dumps(body).encode("utf-8") if body else None
-        headers = {"Content-Type": "application/json"} if data else {}
-        lats: list[float] = []
-        lock = threading.Lock()
-
-        def _one(_: int) -> None:
-            req = urllib.request.Request(f"{base_url}{path}", data=data, headers=headers, method=method)
-            t0 = time.perf_counter()
-            with urllib.request.urlopen(req, timeout=5.0) as resp:
-                resp.read()
-            dt = (time.perf_counter() - t0) * 1000.0
-            with lock:
-                lats.append(dt)
-
-        wall_t0 = time.perf_counter()
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            list(pool.map(_one, range(total)))
-        wall_s = time.perf_counter() - wall_t0
-        s = sorted(lats)
-        return {
-            "workload": name,
-            "requests": total,
-            "p50_ms": round(statistics.median(s), 2),
-            "p95_ms": round(percentile(s, 0.95), 2),
-            "p99_ms": round(percentile(s, 0.99), 2),
-            "rps": round(total / wall_s, 1),
-        }
-
     try:
-        r_occ = bench_http("GET /venues/court_01/occupancy", "GET", "/venues/court_01/occupancy", None, 300, 8)
-        r_match = bench_http(
-            "POST /matches/search (seeded)",
-            "POST",
-            "/matches/search",
-            {"requester_id": "u_me", "sport": "basketball", "skill": 3, "format": "5v5", "window": "18:00-20:00", "venue": "court_01"},
-            200,
-            8,
+        rows = [
+            run_endpoint_benchmark(
+                base_url,
+                "GET /venues/court_01/occupancy",
+                "GET",
+                "/venues/court_01/occupancy",
+                None,
+                total_requests=300,
+                concurrency=10,
+            ),
+            run_endpoint_benchmark(
+                base_url,
+                "POST /matches/search",
+                "POST",
+                "/matches/search",
+                {
+                    "requester_id": "u_me",
+                    "sport": "basketball",
+                    "skill": 3,
+                    "format": "5v5",
+                    "window": "18:00-20:00",
+                    "venue": "court_01",
+                },
+                total_requests=250,
+                concurrency=10,
+            ),
+            run_endpoint_benchmark(
+                base_url,
+                "POST /chat (Trilingual Assistant)",
+                "POST",
+                "/chat",
+                {
+                    "message": "How busy are the pickleball courts right now?",
+                    "language": "en",
+                },
+                total_requests=250,
+                concurrency=10,
+            ),
+            run_mixed_stress_wave(base_url, total_requests=600, concurrency=40),
+        ]
+
+        print("=" * 104)
+        print("RALLY & REP — PERFORMANCE & CONCURRENCY STRESS BENCHMARK REPORT")
+        print("=" * 104)
+        print(
+            f"{'Workload':<35} | {'Reqs':>5} | {'Min(ms)':>8} | {'Avg(ms)':>8} | "
+            f"{'Med(ms)':>8} | {'Max(ms)':>8} | {'Failed':>6} | {'Throughput':>11}"
         )
-
-        # Pure algorithm 1,000-candidate benchmark
-        req_1k = MatchRequest(sport="basketball", skill=3, format="5v5", window="18:00-20:00", venue="court_01")
-        cands_1k = [
-            MatchCandidate(
-                candidate_id=f"c_{i}",
-                sport="basketball",
-                skill=(i % 5) + 1,
-                format="5v5" if i % 2 == 0 else "3v3",
-                window="18:15-20:15",
-                venue="court_01" if i % 2 == 0 else "court_02",
-            )
-            for i in range(1000)
-        ]
-        alg_lats = []
-        for _ in range(20):
-            t0 = time.perf_counter()
-            search_matches(req_1k, cands_1k, venues_by_id=repo.venues)
-            alg_lats.append((time.perf_counter() - t0) * 1000.0)
-        alg_lats.sort()
-
-        # Pure occupancy 2,000-checkin decay benchmark
-        now = datetime(2026, 12, 5, 18, 0, 0, tzinfo=timezone.utc)
-        venue_2k = Venue(id="v_2k", name="Arena", capacity=500)
-        chks_2k = [
-            VenueCheckIn(id=f"k_{i}", venue_id="v_2k", user_id=f"u_{i}", checked_in_at=now - timedelta(minutes=i % 180))
-            for i in range(2000)
-        ]
-        occ_lats = []
-        for _ in range(20):
-            t0 = time.perf_counter()
-            compute_venue_occupancy(venue_2k, chks_2k, now=now)
-            occ_lats.append((time.perf_counter() - t0) * 1000.0)
-        occ_lats.sort()
-
-        print("=" * 78)
-        print("RALLY & REP — PERFORMANCE BENCHMARK REPORT")
-        print("=" * 78)
-        print(f"{'Workload':<36} | {'p50 (ms)':>9} | {'p95 (ms)':>9} | {'p99 (ms)':>9} | {'Throughput':>14}")
-        print("-" * 78)
-        for row in (r_occ, r_match):
+        print("-" * 104)
+        total_failed = 0
+        for row in rows:
+            total_failed += row["failed"]
             print(
-                f"{row['workload']:<36} | {row['p50_ms']:>9.2f} | {row['p95_ms']:>9.2f} | "
-                f"{row['p99_ms']:>9.2f} | {str(row['rps']) + ' req/s':>14}"
+                f"{row['workload']:<35} | {row['requests']:>5} | {row['min_ms']:>8.2f} | "
+                f"{row['avg_ms']:>8.2f} | {row['median_ms']:>8.2f} | {row['max_ms']:>8.2f} | "
+                f"{row['failed']:>6} | {str(row['rps']) + ' r/s':>11}"
             )
-        cands_per_sec = int(round(1000.0 / (statistics.median(alg_lats) / 1000.0)))
-        chks_per_sec = int(round(2000.0 / (statistics.median(occ_lats) / 1000.0)))
-        print(
-            f"{'Matcher Engine (1,000 candidates)':<36} | {statistics.median(alg_lats):>9.2f} | "
-            f"{percentile(alg_lats, 0.95):>9.2f} | {percentile(alg_lats, 0.99):>9.2f} | {f'{cands_per_sec:,} cand/s':>14}"
-        )
-        print(
-            f"{'Occupancy Decay (2,000 check-ins)':<36} | {statistics.median(occ_lats):>9.2f} | "
-            f"{percentile(occ_lats, 0.95):>9.2f} | {percentile(occ_lats, 0.99):>9.2f} | {f'{chks_per_sec:,} rec/s':>14}"
-        )
-        print("=" * 78)
+        print("=" * 104)
+        if total_failed > 0:
+            print(f"ERROR: {total_failed} requests failed during benchmark/stress run!")
+            return 1
+        return 0
     finally:
         server.should_exit = True
         thread.join(timeout=3.0)
-    return 0
 
 
 if __name__ == "__main__":
