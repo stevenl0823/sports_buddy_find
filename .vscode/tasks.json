@@ -1,0 +1,47 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "1. Setup Local Virtual Environment (.venv)",
+      "type": "shell",
+      "command": "bash scripts/setup_vscode_env.sh",
+      "windows": {
+        "command": "powershell -ExecutionPolicy Bypass -File scripts\\setup_vscode_env.ps1"
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      }
+    },
+    {
+      "label": "2. Run All Automated Tests",
+      "type": "shell",
+      "command": "${command:python.interpreterPath} -m unittest discover -s tests -v",
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "3. Run Full Local CI Pipeline",
+      "type": "shell",
+      "command": "bash scripts/run_ci.sh",
+      "problemMatcher": []
+    },
+    {
+      "label": "4. Run Performance Benchmarks",
+      "type": "shell",
+      "command": "${command:python.interpreterPath} scripts/run_benchmarks.py",
+      "problemMatcher": []
+    },
+    {
+      "label": "5. Start Rally & Rep Dev Server (http://127.0.0.1:8000)",
+      "type": "shell",
+      "command": "${command:python.interpreterPath} -m uvicorn src.main:app --reload --host 127.0.0.1 --port 8000",
+      "isBackground": true,
+      "problemMatcher": []
+    }
+  ]
+}

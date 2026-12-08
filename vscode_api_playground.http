@@ -1,0 +1,64 @@
+### =========================================================================
+### Rally & Rep — VS Code Interactive API Playground
+### Install the "REST Client" extension (humao.rest-client) in VS Code, start
+### the server (F5), and click "Send Request" above any block below!
+### =========================================================================
+
+@baseUrl = http://127.0.0.1:8000
+
+### 1. Health Check
+GET {{baseUrl}}/health
+
+### 2. Inspect Live Occupancy (Midtown Hardwood Pavilion)
+GET {{baseUrl}}/venues/court_01/occupancy
+
+### 3. List Venues Filtered by Workout
+GET {{baseUrl}}/venues?sport=workout
+
+### 4. Search Compatible Basketball 5v5 Partners (Strict MatchItem Schema)
+POST {{baseUrl}}/matches/search
+Content-Type: application/json
+
+{
+  "requester_id": "u_me",
+  "sport": "basketball",
+  "skill": 3,
+  "format": "5v5",
+  "window": "18:00-20:00",
+  "venue": "court_01"
+}
+
+### 5. Discover Same-Day Leg Day Workout Buddies (Enriched UI Cards)
+POST {{baseUrl}}/matches/discover
+Content-Type: application/json
+
+{
+  "requester_id": "u_me",
+  "sport": "workout",
+  "skill": 3,
+  "format": "hypertrophy_split",
+  "training_plan": "leg_day",
+  "window": "17:30-19:00",
+  "venue": "gym_01"
+}
+
+### 6. Enable Opt-In Location Sharing Consent
+PATCH {{baseUrl}}/users/u_me/preferences
+Content-Type: application/json
+
+{
+  "location_sharing_enabled": true
+}
+
+### 7. Check In to Harborview Pickleball Club (90-Min Auto-Expiry)
+POST {{baseUrl}}/checkins
+Content-Type: application/json
+
+{
+  "venue_id": "pb_01",
+  "user_id": "u_me",
+  "sport": "pickleball"
+}
+
+### 8. Browse Open Team Runs, Tee Times & Gym Pairs
+GET {{baseUrl}}/sessions
