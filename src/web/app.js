@@ -70,6 +70,11 @@ function hideToast() {
 }
 
 async function apiFetch(path, options = {}) {
+  const isStaticHost =
+    window.location.hostname.endsWith(".github.io") || window.location.protocol === "file:";
+  if (isStaticHost && window.RallyStandaloneEngine) {
+    return window.RallyStandaloneEngine.handleRequest(path, options);
+  }
   const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
   const resp = await fetch(path, { ...options, headers });
   const data = await resp.json().catch(() => null);
