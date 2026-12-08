@@ -492,8 +492,8 @@ class TestCategory3UserExperience(unittest.TestCase):
             finally:
                 page.close()
         else:
-            js_src = (WEB_DIR / "app.js").read_text(encoding="utf-8")
-            self.assertIn("Tier 5 — Competitive", js_src)
+            i18n_src = (WEB_DIR / "i18n.js").read_text(encoding="utf-8")
+            self.assertIn("Tier 5 — Competitive", i18n_src)
 
     def test_UC_UX_07_empty_state_rendered_when_zero_matches_found(self) -> None:
         if LiveBrowserHarness.browser is not None:
@@ -509,8 +509,8 @@ class TestCategory3UserExperience(unittest.TestCase):
                 page.close()
                 LiveBrowserHarness.repo.reset_to_seed()
         else:
-            js_src = (WEB_DIR / "app.js").read_text(encoding="utf-8")
-            self.assertIn("No overlapping partners", js_src)
+            i18n_src = (WEB_DIR / "i18n.js").read_text(encoding="utf-8")
+            self.assertIn("No overlapping partners", i18n_src)
 
     def test_UC_UX_08_dismissible_toast_banner_feedback(self) -> None:
         if LiveBrowserHarness.browser is not None:
