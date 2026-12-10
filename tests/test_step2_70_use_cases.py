@@ -685,7 +685,12 @@ class TestCategory5Reliability(unittest.TestCase):
 
         def _worker(i: int) -> str:
             res = self.repo.create_checkin(
-                CheckInCreate(venue_id="golf_01", user_id=f"conc_golfer_{i}", sport="golf")
+                CheckInCreate(
+                    venue_id="golf_01",
+                    user_id=f"conc_golfer_{i}",
+                    sport="golf",
+                    consent_location_sharing=True,
+                )
             )
             return res.id
 
@@ -772,7 +777,14 @@ class TestCategory5Reliability(unittest.TestCase):
 
     def test_UC_REL_09_store_reset_restores_exact_deterministic_seed(self) -> None:
         initial = self.repo.get_venue_occupancy("court_01").active_count
-        self.repo.create_checkin(CheckInCreate(venue_id="court_01", user_id="temp_u", sport="basketball"))
+        self.repo.create_checkin(
+            CheckInCreate(
+                venue_id="court_01",
+                user_id="temp_u",
+                sport="basketball",
+                consent_location_sharing=True,
+            )
+        )
         self.assertEqual(self.repo.get_venue_occupancy("court_01").active_count, initial + 1)
         self.repo.reset_to_seed()
         self.assertEqual(self.repo.get_venue_occupancy("court_01").active_count, initial)

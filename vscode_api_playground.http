@@ -48,7 +48,7 @@ Content-Type: application/json
 
 {
   "venue_id": "pb_01",
-  "user_id": "u_me",
+  "user_id": "u_checkin_guardrail",
   "sport": "pickleball"
 }
 

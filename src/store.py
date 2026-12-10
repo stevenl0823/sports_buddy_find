@@ -725,14 +725,19 @@ class InMemoryStore:
                 )
 
             user = self.users.get(payload.user_id)
-            if user is not None:
-                if payload.consent_location_sharing is True:
-                    user.location_sharing_enabled = True
-                if not user.location_sharing_enabled:
+            if user is None:
+                if payload.consent_location_sharing is not True:
                     raise ConsentRequiredError(
-                        "Location sharing is disabled on your profile (location_sharing_enabled=false). "
-                        "Opt in to live venue sharing before checking in."
+                        "Location sharing consent is required before checking in."
                     )
+            elif payload.consent_location_sharing is True:
+                user.location_sharing_enabled = True
+                self._persist_user(user)
+            elif not user.location_sharing_enabled:
+                raise ConsentRequiredError(
+                    "Location sharing is disabled on your profile (location_sharing_enabled=false). "
+                    "Opt in to live venue sharing before checking in."
+                )
 
             # Prevent duplicate simultaneous active check-ins by the same user
             for existing in self.checkins.values():

@@ -69,6 +69,16 @@ class TestRESTAPIAndPrivacyAudit(unittest.TestCase):
         )
         self.assertEqual(blocked.status_code, 403)
 
+        unknown_user_blocked = self.client.post(
+            "/checkins",
+            json_body={
+                "venue_id": "court_02",
+                "user_id": "u_visitor_unopted",
+                "sport": "basketball",
+            },
+        )
+        self.assertEqual(unknown_user_blocked.status_code, 403)
+
         # Enable location_sharing_enabled via preference update
         opt_in = self.client.patch(
             "/users/u_me/preferences",
