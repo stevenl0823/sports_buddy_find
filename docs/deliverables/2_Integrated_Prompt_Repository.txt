@@ -1,0 +1,175 @@
+RALLY & REP (SPORTS_BUDDY_FIND) — COMPREHENSIVE INTEGRATED PROMPT REPOSITORY
+Format: Plain Text (Ready for Direct Copy-Paste)
+Repository: https://github.com/stevenl0823/sports_buddy_find
+
+
+================================================================================
+PART I: PROGRESSIVE PROMPT ENGINEERING EVOLUTION (BASELINE TO SPECIFICATION)
+================================================================================
+
+--------------------------------------------------------------------------------
+PROMPT 01 — ZERO-SHOT BASELINE PROMPT
+Techniques: Zero-Shot Prompting
+Purpose: Establish baseline output quality and identify specification gaps.
+--------------------------------------------------------------------------------
+Prompt Text:
+"Help me build a fitness-finding app to help workout people find a buddy to work out or play sports together, including team sports that need teammates and networks. Start with basketball, golf, pickleball, and workout, and let users check how busy a gym or sports court is."
+
+Observed Limitations Addressed in Later Iterations:
+- No check-in expiration window (stale check-ins permanently inflated crowding).
+- Uncalibrated arbitrary partner compatibility scores.
+- Exposed raw GPS coordinates (lat/lng) in JSON outputs.
+
+
+--------------------------------------------------------------------------------
+PROMPT 02 — ROLE-BASED & CONTEXTUAL DOMAIN PROMPT
+Techniques: Role-Based Prompting, Contextual Prompting
+Purpose: Anchor engineering architecture and authentic 4-sport domain workflows.
+--------------------------------------------------------------------------------
+Prompt Text:
+"Act as a Principal Full-Stack Software Engineer and Applied Algorithm Designer specializing in location-based social fitness applications.
+Target Users: Recreational and competitive sports participants using local gyms, open basketball courts, golf courses, and public pickleball venues.
+Core Problem: Finding compatible teammates, opponents, or workout spotters is currently random. Players face skill mismatches, unfilled rosters for team sports (5v5 basketball, golf foursomes, doubles pickleball), workout split misalignment (e.g., training the same muscle group on the same day), and unpredictable peak-hour crowding.
+Product Goal: Build a sports social networking platform launching with Basketball, Golf, Pickleball, and Workout that (a) aggregates opt-in user check-ins to show live venue occupancy and (b) pairs compatible sports partners and team squads via a deterministic multi-factor matching algorithm."
+
+
+--------------------------------------------------------------------------------
+PROMPT 03 — TASK DECOMPOSITION & PROMPT CHAINING
+Techniques: Task Decomposition, Sequential Prompt Chaining
+Purpose: Enforce modular dependency order across backend and test layers.
+--------------------------------------------------------------------------------
+Prompt Text:
+"Execute the following Engineering Sub-Tasks strictly in sequential order so each layer builds against verified upstream interfaces:
+1. Data Modeling: Define typed schemas for UserProfile, SportPreference, Venue, VenueCheckIn, MatchRequest, and TeamSession.
+2. Live Occupancy Service: Compute active check-ins per venue using a 90-minute automatic expiration window and classify status (QUIET < 40%, MODERATE 40-75%, PEAK > 75% of venue capacity).
+3. Partner Matching Algorithm: Implement a deterministic compatibility scorer (0-100) applying hard filters (same sport, non-zero time overlap, non-self) and weighted soft factors (skill-tier proximity, overlap duration, venue/distance match, game format and same-day workout muscle plan match).
+4. REST API Layer: Implement GET /venues/{id}/occupancy, POST /checkins, DELETE /checkins/{id}, and POST /matches/search, plus team session and buddy network routes.
+5. Automated Test Suite: Write unit and integration tests covering all scoring rules, occupancy decay, and boundary cases."
+
+
+--------------------------------------------------------------------------------
+PROMPT 04 — FEW-SHOT QUANTITATIVE CALIBRATION PROMPT
+Techniques: Few-Shot Prompting, Ground-Truth Calibration
+Purpose: Lock in exact scoring weights, hard filters, and 90-minute TTL behavior.
+--------------------------------------------------------------------------------
+Prompt Text:
+"Calibrate your matching and occupancy services to satisfy these exact Reference Examples:
+- Example 1 (Strong Match): Requester {sport: 'basketball', skill: 3, format: '5v5', window: '18:00-20:00', venue: 'court_01'} vs. Candidate {sport: 'basketball', skill: 4, format: '5v5', window: '18:30-20:30', venue: 'court_01'} -> score: 88, overlap_minutes: 90, match_reasons: ['Same venue', '90-min time overlap', 'Skill within 1 tier', 'Matching 5v5 format'].
+- Example 2 (Hard Filter): Requester {sport: 'basketball', skill: 2, window: '18:00-19:00'} vs. Candidate {sport: 'tennis', skill: 2, window: '18:00-19:00'} -> Excluded (score: 0, reason: 'Sport mismatch').
+- Example 3 (Occupancy Decay): Venue capacity: 20 with 10 check-ins under 90 minutes old and 6 older than 90 minutes -> active_count: 10, utilization_pct: 50, status: 'MODERATE'."
+
+
+--------------------------------------------------------------------------------
+PROMPT 05 — META-PROMPTING & SELF-CRITIQUE AUDIT PROMPT
+Techniques: Meta-Prompting, Self-Critique, Defensive Guardrails
+Purpose: Have the AI audit the specification for subtle vulnerabilities and enforce a pre-delivery verification loop.
+--------------------------------------------------------------------------------
+Prompt Text:
+"Review the engineering specification for hidden privacy, arithmetic, or validation edge cases and enforce these Guardrails and Pre-Completion Self-Critique checks:
+- Privacy: NEVER expose raw user GPS coordinates (lat/lng), email, phone, or check-in history in API responses. Use venue-level associations or coarse distance bands only.
+- Consent: Default location_sharing_enabled to false; block unconsented check-ins (HTTP 403); enforce 90-minute check-in TTL and manual checkout.
+- Validation: Guard against capacity <= 0, invalid skill tiers (outside 1-5), and inverted time windows (start >= end).
+- Pre-Completion Audit: Before finishing, verify (1) zero GPS/PII leakage, (2) safe handling of capacity == 0 without ZeroDivisionError, (3) strict separation of hard filters vs. soft weights, and (4) explicit test coverage for all 3 reference examples. Document all defects caught and resolved."
+
+
+--------------------------------------------------------------------------------
+PROMPT 06 — MASTER INTEGRATED MVP SPECIFICATION PROMPT (CONVERSATION TURN 1)
+Techniques: Role + Context + Decomposition + Few-Shot + Structured Outputs + Agentic Protocol + Guardrails + Self-Critique
+Purpose: Full initial build of backend models, occupancy engine, matcher, REST API, web UI, and unit tests.
+--------------------------------------------------------------------------------
+Prompt Text:
+"Act as a Principal Full-Stack Software Engineer and Applied Algorithm Designer specializing in location-based social fitness applications.
+1. Product Context & Problem Statement: Build a sports social networking MVP for Basketball, Golf, Pickleball, and Workout that aggregates opt-in check-ins for live venue occupancy and pairs compatible sports partners and team sports rosters by sport, skill level, time availability, venue proximity, game format, and current workout muscle plan.
+2. Engineering Sub-Tasks (Execute in Order): Data Modeling -> Live Occupancy Service (90-min TTL; QUIET <40%, MODERATE 40-75%, PEAK >75%) -> Partner Matching Algorithm (0-100 deterministic score) -> REST API Layer (GET /venues/{id}/occupancy, POST /checkins, DELETE /checkins/{id}, POST /matches/search) -> Automated Test Suite.
+3. Structured Output & Repository Layout: Place code in src/models/, src/services/occupancy.py, src/services/matcher.py, src/api/routes.py, src/web/, and tests/. Every match item in POST /matches/search MUST return: { 'candidate_id': string, 'score': int, 'overlap_minutes': int, 'match_reasons': string[] }. End with a Markdown summary table (File Path | Responsibility | Tests Passed) and a Self-Critique Audit.
+4. Agentic Execution Protocol: Inspect existing repository first; implement sequentially; run terminal test tools and fix any failures until all tests pass cleanly."
+
+
+================================================================================
+PART II: ITERATIVE CONVERSATION PROMPTS (MULTI-AGENT, QA, RAG CHATBOT & DEPLOY)
+================================================================================
+
+--------------------------------------------------------------------------------
+PROMPT 07 — MULTI-AGENT GIT BRANCH ISOLATION PROMPT (CONVERSATION TURN 2)
+Techniques: Multi-Agent Coordination, Git Branch Isolation
+Purpose: Enable parallel conflict-free collaboration between Antigravity and Codex on the same GitHub repository.
+--------------------------------------------------------------------------------
+Prompt Text:
+"I am asking Codex to work under this repository as well, so create a separate feature branch (feat/antigravity-sports-buddy-mvp), document shared directory and schema contracts in AGENTS.md, commit modularly by layer, and keep main clean so we can merge cleanly later."
+
+
+--------------------------------------------------------------------------------
+PROMPT 08 — REQUIREMENTS MATRIX, 70 USE CASES, CI/PERF & VS CODE SETUP (TURN 3)
+Techniques: Structured Evaluation Matrix, Automated Browser/API Verification, CI/CD & IDE Tooling
+Purpose: Exhaustively test 20 formal requirements, 70 quality use cases across 7 categories, run integration/performance/CI pipelines, and build a local VS Code test workbench.
+--------------------------------------------------------------------------------
+Prompt Text:
+"Execute the following steps one by one:
+1. Develop a formal requirements traceability list for the app (REQ-01 through REQ-20), conduct automated tests on all requirements, and make sure every requirement passes.
+2. Generate 10 concrete use cases in each of 7 categories (70 use cases total): App Functionality, Functional Accuracy, User Experience, Output Quality, Reliability, Responsiveness, and Visualization Quality. Test all 70 use cases automatically (including headless Chromium viewport and WCAG contrast checks) and make sure all 70 pass.
+3. Run live HTTP integration tests, performance tests, and GitHub Actions CI testing (.github/workflows/ci.yml).
+4. Create a pre-configured VS Code test and debug environment (.vscode/settings.json, launch.json, tasks.json, extensions.json, vscode_api_playground.http, and setup scripts) and explain how local VS Code interacts with the GitHub repository."
+
+
+--------------------------------------------------------------------------------
+PROMPT 09 — CLOUD IDE & REPLIT DEPLOYMENT PROMPT (TURNS 4-6)
+Techniques: Environment Portability, Cloud DevOps Configuration
+Purpose: Enable zero-download cloud execution and testing in Replit alongside GitHub Codespaces and VS Code.
+--------------------------------------------------------------------------------
+Prompt Text:
+"Explain how local VS Code saving/pushing compares to cloud GitHub tools (GitHub Codespaces, Replit, Cursor, Lovable) for a Python FastAPI repository, and create a production-ready .replit configuration and requirements.txt with port-8000 webview forwarding and built-in test/CI run workflows."
+
+
+--------------------------------------------------------------------------------
+PROMPT 10 — PYTEST, RAG-GROUNDED IN-APP CHATBOT, TRILINGUAL UI & STRESS TEST (TURN 7)
+Techniques: Retrieval-Augmented Generation (RAG / Live-Store Grounding), Multilingual Localization (EN/ZH/ES), Concurrency & Load Stress Testing
+Purpose: Add live-traffic & app-navigation chatbot, support 3 languages, run pytest, and measure latency + high-concurrency reliability.
+--------------------------------------------------------------------------------
+Prompt Text:
+"Execute the following upgrades and verifications:
+1. Run the full test suite using pytest and integrate pytest into GitHub Actions CI.
+2. Build an in-app assistant chatbot (POST /chat + floating UI drawer) grounded in live store retrieval (RAG) so it accurately answers real-time venue traffic questions (gyms, basketball courts, golf courses, public pickleball courts) with zero hallucination or GPS leakage, explains how to find compatible partners, lists open team runs, answers privacy questions, and renders clickable deep-link navigation buttons.
+3. Localize the entire web application and chatbot across three languages: English (EN), Chinese (ZH), and Spanish (ES), including automatic query language detection.
+4. Run performance testing measuring minimum latency, average latency, median latency, maximum latency, and number of failed requests.
+5. Run a multi-worker concurrency and burst stress test (32-40 concurrent workers, 320-600 mixed read/write/chat requests) verifying thread safety, roster capacity enforcement, and zero failed requests."
+
+
+--------------------------------------------------------------------------------
+PROMPT 11 — PRODUCTION MERGE, CI VERIFICATION & LIVE GITHUB PAGES DEPLOY (TURNS 8-10)
+Techniques: Agentic CI Debugging, Dual-Mode Static/Server Deployment
+Purpose: Merge into main, audit and resolve any CI notifications, and publish a public live website URL.
+--------------------------------------------------------------------------------
+Prompt Text:
+"Merge the verified feature branch into main on GitHub via Pull Request, verify all GitHub Actions CI workflows pass green, add an automated GitHub Pages deployment workflow (.github/workflows/deploy-pages.yml) with a client-side parity engine so the interactive app and trilingual chatbot run live at https://stevenl0823.github.io/sports_buddy_find/, and verify zero unresolved CI failures."
+
+
+--------------------------------------------------------------------------------
+PROMPT 12 — RESPONSIBLE AI GOVERNANCE & BUSINESS VALUE ANALYSIS (TURNS 11-12)
+Techniques: Responsible AI Risk Auditing, Synthetic Data Provenance, Business Value Quantification
+Purpose: Document responsible AI risks/mitigations, synthetic data guarantees, toolchain justification, and business value.
+--------------------------------------------------------------------------------
+Prompt Text:
+"Evaluate the necessity and trade-offs of VS Code and Lovable alongside our GitHub workflow, and complete the project governance deliverables:
+- Step 6 (Responsible AI): Document synthetic data provenance (confirming zero real PII) and analyze risks, engineered mitigations, and remaining limitations across hallucinations, inaccuracies, algorithmic bias, location privacy, security, and user overreliance.
+- Step 7 (Business Value): Demonstrate how Rally & Rep improves athlete productivity, reduces manual coordination effort, sharpens decision-making, elevates user experience and trilingual/visual accessibility, and minimizes operational costs."
+
+
+================================================================================
+PART III: UNIFIED MASTER END-TO-END REPRODUCTION PROMPT (ALL-IN-ONE)
+================================================================================
+
+Use the consolidated plain-text prompt below to reproduce the entire Rally & Rep platform in a single specification:
+
+"Act as a Principal Full-Stack Software Engineer and Applied Algorithm Designer. Build 'Rally & Rep' (sports_buddy_find), a privacy-first social fitness web application and FastAPI backend supporting Basketball, Golf, Pickleball (normalizing 'Pickle Ball' aliases), and Gym Workouts across English (EN), Chinese (ZH), and Spanish (ES).
+
+1. Core Architecture & Sequential Modules:
+   - src/models/schemas.py: Pydantic v2 schemas for UserProfile (location_sharing_enabled=False default; exclude=True on lat, lng, email, phone), SportPreference (skill_level 1-5, HH:MM-HH:MM window with start < end, format, training_plan/muscle split), Venue (capacity > 0), VenueCheckIn, MatchRequest, MatchItem, TeamSession, and ChatRequest/ChatResponse.
+   - src/services/occupancy.py: 90-minute sliding TTL check-in filter with manual checkout, zero-capacity division guard, and QUIET (<40%), MODERATE (40-75%), PEAK (>75%) classification.
+   - src/services/matcher.py: Two-stage deterministic 0-100 scorer. Stage 1 Hard Filters: exclude self-match, sport mismatch (score=0, 'Sport mismatch'), and zero time overlap. Stage 2 Soft Weights: Venue/Coarse Haversine Distance Band (25 pts), Time Overlap Duration vs. 120m session (20 pts), Skill-Tier Proximity (35 pts), and Game Format + Same-Day Workout Muscle Plan (20 pts). Must score Reference Example 1 at exact 88 with 90-min overlap.
+   - src/services/chatbot.py: RAG-style live-store-grounded trilingual assistant (EN/ZH/ES) answering real-time gym/court/pickleball traffic, partner matching steps, open team sessions, and privacy rules with clickable navigation actions and zero GPS/PII exposure.
+   - src/api/routes.py & src/store.py: Thread-safe RLock store seeded with 100% synthetic venues/athletes/canary PII tokens; implement GET /venues/{id}/occupancy, POST /checkins (403 without opt-in), DELETE /checkins/{id}, POST /matches/search, POST /matches/discover, /sessions, /connections, /users, and POST /chat.
+   - src/web/: Responsive Vanilla HTML/CSS/JS SPA (warm daylight athletic aesthetic, WCAG AA contrast >7:1, zero horizontal overflow at 375px, EN/ZH/ES live switcher, floating chatbot drawer, and standalone_engine.js for static GitHub Pages parity).
+
+2. Verification, Stress Testing & DevOps:
+   - Provide automated pytest/unittest suites verifying 20 formal requirements, 70 use cases across 7 quality categories, recursive zero-PII/GPS leakage, and a 40-worker (600-request) concurrent burst stress benchmark reporting min, avg, median, max latency, and 0 failed requests.
+   - Include .vscode/, .replit, .github/workflows/ci.yml, and .github/workflows/deploy-pages.yml."
