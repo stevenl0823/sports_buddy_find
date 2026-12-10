@@ -655,8 +655,8 @@ class TestCategory4OutputQuality(unittest.TestCase):
     def test_UC_OUT_09_checkin_utc_iso_timestamps_and_90m_delta(self) -> None:
         self.client.patch("/users/u_me/preferences", json_body={"location_sharing_enabled": True})
         chk = self.client.post("/checkins", json_body={"venue_id": "court_01", "user_id": "u_me", "sport": "basketball"}).json()
-        t_in = datetime.fromisoformat(chk["checked_in_at"])
-        t_exp = datetime.fromisoformat(chk["expires_at"])
+        t_in = datetime.fromisoformat(chk["checked_in_at"].replace("Z", "+00:00"))
+        t_exp = datetime.fromisoformat(chk["expires_at"].replace("Z", "+00:00"))
         self.assertEqual(int((t_exp - t_in).total_seconds()), 90 * 60)
 
     def test_UC_OUT_10_semantic_html_seo_and_landmark_metadata(self) -> None:

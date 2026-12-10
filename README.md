@@ -16,6 +16,9 @@ A privacy-first **Sports Buddy, Team Run & Live Venue Occupancy** full-stack web
 4. **Privacy & Consent Guardrails:**
    - `location_sharing_enabled` defaults strictly to `False` (check-ins are blocked with `403 Forbidden` until opted in).
    - Raw GPS coordinates (`lat`/`lng`), `email`, `phone`, and historical check-in logs are **never** exposed in any API response.
+5. **Local Persistence & Meetup Safety:**
+   - The app stores user profile updates, buddy connections, and team-session changes in the local `sports_buddy.db` SQLite database.
+   - Partner cards remind first-time buddies to meet at the facility's public check-in desk.
 
 ## Repository Structure
 
@@ -42,14 +45,14 @@ A privacy-first **Sports Buddy, Team Run & Live Venue Occupancy** full-stack web
 │   ├── services/matcher.py                      # Deterministic 0-100 compatibility matcher
 │   ├── api/routes.py                            # REST API endpoints
 │   └── web/                                     # Vanilla HTML5, CSS3 & ES2022 interactive SPA
-└── tests/                                       # 117 automated tests (Unit, 20 Reqs, 70 Use Cases, Integration & Perf)
+└── tests/                                       # 123 automated tests (Unit, 20 Reqs, 70 Use Cases, Integration & Perf)
 ```
 
 ## Quickstart
 
-### 1. Run All 117 Automated Tests & Local CI
+### 1. Run All 123 Automated Tests & Local CI
 ```bash
-# Run full 117-test suite
+# Run full 123-test suite
 python3 -m unittest discover -s tests -v
 
 # Or run the full 4-stage CI & Performance Benchmark pipeline
@@ -65,6 +68,7 @@ python3 -m uvicorn src.main:app --host 0.0.0.0 --port 8000
 ```
 - **Interactive Web App:** `http://localhost:8000/`
 - **OpenAPI / Swagger Docs:** `http://localhost:8000/docs`
+- SQLite data is stored locally in `sports_buddy.db` (ignored by Git).
 
 ## Core REST API Endpoints
 

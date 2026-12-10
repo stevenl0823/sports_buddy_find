@@ -67,7 +67,7 @@ class TestInAppChatbotAndTrilingualAPI(unittest.TestCase):
         self.assertEqual(body_pb["intent"], "live_traffic")
         self.assertEqual(body_pb["language"], "en")
         self.assertIn("Harborview Pickleball Club", body_pb["reply"])
-        self.assertIn("Civic Commons Paddle Courts", body_pb["reply"])
+        self.assertIn("Memphis Neighborhood Pickleball Courts", body_pb["reply"])
         # Verify zero GPS leakage in referenced_venues
         raw_dump = json.dumps(body_pb)
         self.assertNotIn('"lat"', raw_dump)
