@@ -28,6 +28,7 @@ A privacy-first **Sports Buddy, Team Run & Live Venue Occupancy** full-stack web
 │   ├── PROJECT_REQUIREMENTS_AND_PROMPTING.md    # Problem statement & 8 progressive prompting strategies
 │   ├── REQUIREMENTS_TRACEABILITY.md             # Formal 20-requirement traceability matrix (REQ-01..20)
 │   ├── USE_CASES_70_CATALOG.md                  # 70 verified use cases across 7 evaluation categories
+│   ├── RESPONSIBLE_AI_AND_BUSINESS_VALUE.md     # Step 6 (Responsible AI & Synthetic Data) & Step 7 (Business Value)
 │   └── VSCODE_SETUP_AND_WORKFLOW.md             # Local VS Code test environment & improvement guide
 ├── scripts/
 │   ├── run_ci.sh                                # Full local & CI verification pipeline
