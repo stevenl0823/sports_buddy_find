@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import sqlite3
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from src.models.schemas import (
     CheckInCreate,
@@ -50,14 +52,77 @@ class SessionCapacityError(ValueError):
 class InMemoryStore:
     """Thread-safe application state store with privacy-safe query helpers."""
 
-    def __init__(self, seed: bool = True) -> None:
+    def __init__(self, seed: bool = True, database_path: str | Path | None = None) -> None:
         self._lock = threading.RLock()
+        self._database = sqlite3.connect(
+            str(database_path) if database_path is not None else ":memory:",
+            check_same_thread=False,
+        )
+        self._database.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id TEXT PRIMARY KEY,
+                payload TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS team_sessions (
+                id TEXT PRIMARY KEY,
+                payload TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS buddy_connections (
+                user_id TEXT NOT NULL,
+                buddy_id TEXT NOT NULL,
+                PRIMARY KEY (user_id, buddy_id)
+            );
+            """
+        )
         self.venues: dict[str, Venue] = {}
         self.users: dict[str, UserProfile] = {}
         self.checkins: dict[str, VenueCheckIn] = {}
         self.sessions: dict[str, TeamSession] = {}
         if seed:
             self.reset_to_seed()
+        self._restore_persisted_state()
+
+    def _restore_persisted_state(self) -> None:
+        """Overlay saved user and session updates onto the deterministic seed data."""
+        with self._lock:
+            for (payload,) in self._database.execute("SELECT payload FROM users"):
+                user = UserProfile.model_validate_json(payload)
+                self.users[user.id] = user
+            for (payload,) in self._database.execute("SELECT payload FROM team_sessions"):
+                session = TeamSession.model_validate_json(payload)
+                self.sessions[session.id] = session
+            for user_id, buddy_id in self._database.execute(
+                "SELECT user_id, buddy_id FROM buddy_connections"
+            ):
+                user = self.users.get(user_id)
+                if user is not None and buddy_id in self.users and buddy_id not in user.network_user_ids:
+                    user.network_user_ids.append(buddy_id)
+
+    def _persist_user(self, user: UserProfile) -> None:
+        self._database.execute(
+            """
+            INSERT INTO users (id, payload) VALUES (?, ?)
+            ON CONFLICT(id) DO UPDATE SET payload = excluded.payload
+            """,
+            (user.id, user.model_dump_json()),
+        )
+        self._database.commit()
+
+    def _persist_session(self, session: TeamSession) -> None:
+        self._database.execute(
+            """
+            INSERT INTO team_sessions (id, payload) VALUES (?, ?)
+            ON CONFLICT(id) DO UPDATE SET payload = excluded.payload
+            """,
+            (session.id, session.model_dump_json()),
+        )
+        self._database.commit()
+
+    def close(self) -> None:
+        """Close the backing SQLite connection."""
+        with self._lock:
+            self._database.close()
 
     def reset_to_seed(self, reference_now: datetime | None = None) -> None:
         """Populate realistic demo data across Basketball, Golf, Pickleball, and Workout."""
@@ -104,10 +169,10 @@ class InMemoryStore:
                 ),
                 Venue(
                     id="golf_02",
-                    name="Pinecrest Executive 9 & Practice Range",
+                    name="Memphis Municipal Golf Course",
                     venue_type="golf_course",
                     supported_sports=["golf"],
-                    area="North Hills",
+                    area="Memphis",
                     capacity=20,
                     amenities=["9-Hole Par 31", "Toptracer Driving Bays", "Chipping Area"],
                     lat=37.7950,
@@ -126,10 +191,10 @@ class InMemoryStore:
                 ),
                 Venue(
                     id="pb_02",
-                    name="Civic Commons Paddle Courts",
+                    name="Memphis Neighborhood Pickleball Courts",
                     venue_type="pickleball_court",
                     supported_sports=["pickleball"],
-                    area="Midtown",
+                    area="Memphis",
                     capacity=12,
                     amenities=["6 Outdoor Courts", "Open Play Queue", "Night Lighting"],
                     lat=37.7812,
@@ -137,10 +202,10 @@ class InMemoryStore:
                 ),
                 Venue(
                     id="gym_01",
-                    name="IronWorks Strength & Barbell",
+                    name="University of Memphis Recreation & Fitness Center",
                     venue_type="workout_gym",
                     supported_sports=["workout"],
-                    area="Midtown",
+                    area="University District",
                     capacity=24,
                     amenities=["8 Power Racks", "Competition Platforms", "Dumbbells to 150 lb", "Sauna"],
                     lat=37.7858,
@@ -557,7 +622,7 @@ class InMemoryStore:
                     format="9-hole",
                     training_plan="twilight_nine",
                     venue_id="golf_02",
-                    venue_name="Pinecrest Executive 9 & Practice Range",
+                    venue_name="Memphis Municipal Golf Course",
                     window="15:30-18:00",
                     skill_min=2,
                     skill_max=4,
@@ -591,7 +656,7 @@ class InMemoryStore:
                     format="hypertrophy_split",
                     training_plan="leg_day",
                     venue_id="gym_01",
-                    venue_name="IronWorks Strength & Barbell",
+                    venue_name="University of Memphis Recreation & Fitness Center",
                     window="17:30-19:00",
                     skill_min=2,
                     skill_max=4,
@@ -660,14 +725,19 @@ class InMemoryStore:
                 )
 
             user = self.users.get(payload.user_id)
-            if user is not None:
-                if payload.consent_location_sharing is True:
-                    user.location_sharing_enabled = True
-                if not user.location_sharing_enabled:
+            if user is None:
+                if payload.consent_location_sharing is not True:
                     raise ConsentRequiredError(
-                        "Location sharing is disabled on your profile (location_sharing_enabled=false). "
-                        "Opt in to live venue sharing before checking in."
+                        "Location sharing consent is required before checking in."
                     )
+            elif payload.consent_location_sharing is True:
+                user.location_sharing_enabled = True
+                self._persist_user(user)
+            elif not user.location_sharing_enabled:
+                raise ConsentRequiredError(
+                    "Location sharing is disabled on your profile (location_sharing_enabled=false). "
+                    "Opt in to live venue sharing before checking in."
+                )
 
             # Prevent duplicate simultaneous active check-ins by the same user
             for existing in self.checkins.values():
@@ -743,6 +813,7 @@ class InMemoryStore:
                 lng=payload.lng,
             )
             self.users[uid] = profile
+            self._persist_user(profile)
             return PublicUserProfile.from_user(profile)
 
     def update_user_preferences(self, user_id: str, payload: UserPreferencesUpdate) -> PublicUserProfile:
@@ -758,6 +829,7 @@ class InMemoryStore:
                 user.bio = payload.bio
             if payload.preferences is not None:
                 user.preferences = payload.preferences
+            self._persist_user(user)
             return PublicUserProfile.from_user(user)
 
     # --- Candidate Pool & Partner Matching ---
@@ -867,6 +939,7 @@ class InMemoryStore:
                 notes=payload.notes,
             )
             self.sessions[sid] = session
+            self._persist_session(session)
             return session
 
     def join_session(self, session_id: str, user_id: str) -> TeamSession:
@@ -882,6 +955,7 @@ class InMemoryStore:
             name = user.display_name if user else user_id
             session.participant_ids.append(user_id)
             session.participant_names.append(name)
+            self._persist_session(session)
             return session
 
     def leave_session(self, session_id: str, user_id: str) -> TeamSession:
@@ -894,6 +968,7 @@ class InMemoryStore:
                 session.participant_ids.pop(idx)
                 if idx < len(session.participant_names):
                     session.participant_names.pop(idx)
+                    self._persist_session(session)
             return session
 
     def connect_buddies(self, user_id: str, buddy_id: str) -> PublicUserProfile:
@@ -910,6 +985,16 @@ class InMemoryStore:
                 user.network_user_ids.append(buddy_id)
             if user_id not in buddy.network_user_ids:
                 buddy.network_user_ids.append(user_id)
+            self._persist_user(user)
+            self._persist_user(buddy)
+            self._database.executemany(
+                """
+                INSERT OR IGNORE INTO buddy_connections (user_id, buddy_id)
+                VALUES (?, ?)
+                """,
+                ((user_id, buddy_id), (buddy_id, user_id)),
+            )
+            self._database.commit()
             return PublicUserProfile.from_user(user)
 
     def list_user_connections(self, user_id: str) -> list[PublicUserProfile]:
@@ -924,4 +1009,7 @@ class InMemoryStore:
             ]
 
 
-store = InMemoryStore(seed=True)
+store = InMemoryStore(
+    seed=True,
+    database_path=Path(__file__).resolve().parent.parent / "sports_buddy.db",
+)

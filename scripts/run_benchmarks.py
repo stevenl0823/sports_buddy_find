@@ -150,6 +150,7 @@ def run_mixed_stress_wave(base_url: str, total_requests: int = 600, concurrency:
                         "venue_id": "gym_01",
                         "user_id": f"stress_athlete_{i % 60}",
                         "sport": "workout",
+                        "consent_location_sharing": True,
                     }
                 ).encode("utf-8")
                 req = urllib.request.Request(

@@ -655,8 +655,8 @@ class TestCategory4OutputQuality(unittest.TestCase):
     def test_UC_OUT_09_checkin_utc_iso_timestamps_and_90m_delta(self) -> None:
         self.client.patch("/users/u_me/preferences", json_body={"location_sharing_enabled": True})
         chk = self.client.post("/checkins", json_body={"venue_id": "court_01", "user_id": "u_me", "sport": "basketball"}).json()
-        t_in = datetime.fromisoformat(chk["checked_in_at"])
-        t_exp = datetime.fromisoformat(chk["expires_at"])
+        t_in = datetime.fromisoformat(chk["checked_in_at"].replace("Z", "+00:00"))
+        t_exp = datetime.fromisoformat(chk["expires_at"].replace("Z", "+00:00"))
         self.assertEqual(int((t_exp - t_in).total_seconds()), 90 * 60)
 
     def test_UC_OUT_10_semantic_html_seo_and_landmark_metadata(self) -> None:
@@ -685,7 +685,12 @@ class TestCategory5Reliability(unittest.TestCase):
 
         def _worker(i: int) -> str:
             res = self.repo.create_checkin(
-                CheckInCreate(venue_id="golf_01", user_id=f"conc_golfer_{i}", sport="golf")
+                CheckInCreate(
+                    venue_id="golf_01",
+                    user_id=f"conc_golfer_{i}",
+                    sport="golf",
+                    consent_location_sharing=True,
+                )
             )
             return res.id
 
@@ -772,7 +777,14 @@ class TestCategory5Reliability(unittest.TestCase):
 
     def test_UC_REL_09_store_reset_restores_exact_deterministic_seed(self) -> None:
         initial = self.repo.get_venue_occupancy("court_01").active_count
-        self.repo.create_checkin(CheckInCreate(venue_id="court_01", user_id="temp_u", sport="basketball"))
+        self.repo.create_checkin(
+            CheckInCreate(
+                venue_id="court_01",
+                user_id="temp_u",
+                sport="basketball",
+                consent_location_sharing=True,
+            )
+        )
         self.assertEqual(self.repo.get_venue_occupancy("court_01").active_count, initial + 1)
         self.repo.reset_to_seed()
         self.assertEqual(self.repo.get_venue_occupancy("court_01").active_count, initial)

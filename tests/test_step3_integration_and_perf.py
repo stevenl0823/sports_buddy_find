@@ -221,7 +221,12 @@ class TestStep3IntegrationAndPerformance(unittest.TestCase):
                 self.base_url,
                 "POST",
                 "/checkins",
-                {"venue_id": "court_02", "user_id": f"hooper_{idx}", "sport": "basketball"},
+                {
+                    "venue_id": "court_02",
+                    "user_id": f"hooper_{idx}",
+                    "sport": "basketball",
+                    "consent_location_sharing": True,
+                },
             )
             self.assertEqual(st, 201)
             checkin_ids.append(body["id"])

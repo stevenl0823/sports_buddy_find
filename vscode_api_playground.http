@@ -42,7 +42,17 @@ Content-Type: application/json
   "venue": "gym_01"
 }
 
-### 6. Enable Opt-In Location Sharing Consent
+### 6. Check-In Before Opt-In (Expected: 403 Forbidden)
+POST {{baseUrl}}/checkins
+Content-Type: application/json
+
+{
+  "venue_id": "pb_01",
+  "user_id": "u_checkin_guardrail",
+  "sport": "pickleball"
+}
+
+### 7. Enable Opt-In Location Sharing Consent
 PATCH {{baseUrl}}/users/u_me/preferences
 Content-Type: application/json
 
@@ -50,7 +60,7 @@ Content-Type: application/json
   "location_sharing_enabled": true
 }
 
-### 7. Check In to Harborview Pickleball Club (90-Min Auto-Expiry)
+### 8. Check In to Harborview Pickleball Club (90-Min Auto-Expiry)
 POST {{baseUrl}}/checkins
 Content-Type: application/json
 
@@ -60,5 +70,42 @@ Content-Type: application/json
   "sport": "pickleball"
 }
 
-### 8. Browse Open Team Runs, Tee Times & Gym Pairs
+### 9. Inverted Window Validation (Expected: 422)
+POST {{baseUrl}}/matches/search
+Content-Type: application/json
+
+{
+  "sport": "basketball",
+  "skill": 3,
+  "window": "20:00-18:00"
+}
+
+### 10. Browse Open Team Runs, Tee Times & Gym Pairs
 GET {{baseUrl}}/sessions
+
+### 11. Chatbot in English
+POST {{baseUrl}}/chat
+Content-Type: application/json
+
+{
+  "message": "How busy are the pickleball courts right now?",
+  "language": "en"
+}
+
+### 12. Chatbot in Chinese
+POST {{baseUrl}}/chat
+Content-Type: application/json
+
+{
+  "message": "现在匹克球场或者健身房人多吗？",
+  "language": "zh"
+}
+
+### 13. Chatbot in Spanish
+POST {{baseUrl}}/chat
+Content-Type: application/json
+
+{
+  "message": "¿Cómo encuentro un compañero de entrenamiento?",
+  "language": "es"
+}

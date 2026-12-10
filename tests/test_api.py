@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from typing import Any
 
 from src.api.routes import get_store
 from src.main import create_app
+from src.models.schemas import TeamSessionCreate
 from src.store import InMemoryStore
 from tests.asgi_client import ASGITestClient
 
@@ -65,6 +68,16 @@ class TestRESTAPIAndPrivacyAudit(unittest.TestCase):
             json_body={"venue_id": "court_02", "user_id": "u_me", "sport": "basketball"},
         )
         self.assertEqual(blocked.status_code, 403)
+
+        unknown_user_blocked = self.client.post(
+            "/checkins",
+            json_body={
+                "venue_id": "court_02",
+                "user_id": "u_visitor_unopted",
+                "sport": "basketball",
+            },
+        )
+        self.assertEqual(unknown_user_blocked.status_code, 403)
 
         # Enable location_sharing_enabled via preference update
         opt_in = self.client.patch(
@@ -192,6 +205,42 @@ class TestRESTAPIAndPrivacyAudit(unittest.TestCase):
         index_res = self.client.get("/")
         self.assertEqual(index_res.status_code, 200)
         self.assertIn("Rally &amp; Rep", index_res.text)
+        app_script = self.client.get("/static/app.js")
+        self.assertEqual(app_script.status_code, 200)
+        self.assertIn("Meet at the facility's public check-in desk.", app_script.text)
+
+
+class TestSQLitePersistence(unittest.TestCase):
+    def test_team_sessions_and_buddy_connections_survive_restart(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database_path = Path(temp_dir) / "sports_buddy.db"
+            first_store = InMemoryStore(database_path=database_path)
+            session = first_store.create_session(
+                TeamSessionCreate(
+                    title="Persisted Memphis Basketball Run",
+                    sport="basketball",
+                    format="5v5",
+                    venue_id="court_01",
+                    window="18:00-20:00",
+                    skill_min=2,
+                    skill_max=4,
+                    max_players=10,
+                    host_user_id="u_me",
+                )
+            )
+            first_store.connect_buddies("u_me", "u_priya")
+            first_store.close()
+
+            restarted_store = InMemoryStore(database_path=database_path)
+            try:
+                restored = {item.id: item for item in restarted_store.list_sessions()}
+                self.assertEqual(restored[session.id].title, session.title)
+                self.assertIn(
+                    "u_priya",
+                    [buddy.id for buddy in restarted_store.list_user_connections("u_me")],
+                )
+            finally:
+                restarted_store.close()
 
 
 if __name__ == "__main__":

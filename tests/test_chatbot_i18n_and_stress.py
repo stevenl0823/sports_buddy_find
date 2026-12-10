@@ -67,7 +67,7 @@ class TestInAppChatbotAndTrilingualAPI(unittest.TestCase):
         self.assertEqual(body_pb["intent"], "live_traffic")
         self.assertEqual(body_pb["language"], "en")
         self.assertIn("Harborview Pickleball Club", body_pb["reply"])
-        self.assertIn("Civic Commons Paddle Courts", body_pb["reply"])
+        self.assertIn("Memphis Neighborhood Pickleball Courts", body_pb["reply"])
         # Verify zero GPS leakage in referenced_venues
         raw_dump = json.dumps(body_pb)
         self.assertNotIn('"lat"', raw_dump)
@@ -77,7 +77,12 @@ class TestInAppChatbotAndTrilingualAPI(unittest.TestCase):
         occ_before = self.client.get("/venues/gym_01/occupancy").json()["active_count"]
         self.client.post(
             "/checkins",
-            json_body={"venue_id": "gym_01", "user_id": "chat_tester_1", "sport": "workout"},
+            json_body={
+                "venue_id": "gym_01",
+                "user_id": "chat_tester_1",
+                "sport": "workout",
+                "consent_location_sharing": True,
+            },
         )
         res_gym = self.client.post(
             "/chat",
@@ -284,6 +289,7 @@ class TestBrowserTrilingualAndChatbotStress(unittest.TestCase):
                             "venue_id": "gym_01",
                             "user_id": f"stress_user_{op_idx}",
                             "sport": "workout",
+                            "consent_location_sharing": True,
                         },
                     )
                     if code == 201 and body and "id" in body:

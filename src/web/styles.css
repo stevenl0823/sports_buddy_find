@@ -507,6 +507,12 @@ textarea:focus {
   box-shadow: var(--shadow-md);
 }
 
+.match-safety-note {
+  margin: 0.65rem 0 0;
+  color: var(--ink-muted);
+  font-size: 0.76rem;
+}
+
 .score-dial {
   width: 64px;
   height: 64px;

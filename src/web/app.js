@@ -409,6 +409,9 @@ function renderMatches() {
               ${dict.tierWord} ${m.skill_level} · ${dict.windowWord} ${m.window} (${dict.overlapShort(m.overlap_minutes)}) · ${venueInfo}${formatBadge}${planBadge}
             </p>
             <div class="reason-tags">${reasonsHtml}</div>
+            <p class="match-safety-note" role="note">
+              First meetup? Meet at the facility's public check-in desk.
+            </p>
           </div>
           <div>${actionBtn}</div>
         </article>

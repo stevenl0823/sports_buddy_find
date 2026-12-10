@@ -32,7 +32,7 @@ args = "python3 -m pip install -q -r requirements.txt && python3 -m uvicorn src.
 waitForPort = 8000
 
 [[workflows.workflow]]
-name = "Run All 117 Automated Tests"
+name = "Run All 123 Automated Tests"
 mode = "sequential"
 
 [[workflows.workflow.tasks]]
