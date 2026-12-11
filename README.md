@@ -70,6 +70,16 @@ python3 -m uvicorn src.main:app --host 0.0.0.0 --port 8000
 - **OpenAPI / Swagger Docs:** `http://localhost:8000/docs`
 - SQLite data is stored locally in `sports_buddy.db` (ignored by Git).
 
+### Google Sign-In Setup
+
+The web app uses Firebase Authentication to send users through Google's hosted OAuth sign-in; it does not collect Google passwords. To enable the button:
+
+1. Create a Firebase project, add a Web app, and enable **Google** under Authentication sign-in providers.
+2. Add the deployed site domain (for example, `stevenl0823.github.io`) and `localhost` to Firebase Authentication's authorized domains.
+3. Copy the Firebase Web app's public configuration values into `src/web/auth-config.js`, then deploy the updated static site.
+
+Firebase Web config is public client configuration; do not put service-account keys or OAuth client secrets in this file. The current GitHub Pages app is a shared demo: Google sign-in confirms identity only, and the sports API/data are not protected by that sign-in or personalized to the Google account.
+
 ## Core REST API Endpoints
 
 | Method | Path | Description |
