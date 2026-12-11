@@ -4,6 +4,7 @@ Architecture:
 1. Hard Filters (Strict Eligibility Gate):
    - Excludes self-matches (`requester_id == candidate_id`).
    - Excludes mismatched sports (`request.sport != candidate.sport`).
+   - Excludes mismatched weekdays (`request.day_of_week != candidate.day_of_week`).
    - Excludes zero-overlap availability windows (`overlap_minutes <= 0`).
 2. Weighted Soft Factors (0-100 points total):
    - Venue / Coarse Proximity Match: up to 25 pts (never exposes raw lat/lng)
@@ -97,9 +98,12 @@ def _score_venue_and_distance(
         and cand_venue
         and venues_by_id is not None
     ):
-        lower_map = {k.lower(): v for k, v in venues_by_id.items()}
-        v1 = lower_map.get(req_venue.lower())
-        v2 = lower_map.get(cand_venue.lower())
+        v1 = venues_by_id.get(req_venue)
+        v2 = venues_by_id.get(cand_venue)
+        if v1 is None or v2 is None:
+            lower_map = {k.lower(): v for k, v in venues_by_id.items()}
+            v1 = v1 or lower_map.get(req_venue.lower())
+            v2 = v2 or lower_map.get(cand_venue.lower())
         if v1 and v2 and v1.lat is not None and v1.lng is not None and v2.lat is not None and v2.lng is not None:
             distance_km = compute_haversine_km(v1.lat, v1.lng, v2.lat, v2.lng)
 
@@ -196,6 +200,15 @@ def evaluate_candidate(
             score=0,
             overlap_minutes=0,
             match_reasons=["Sport mismatch"],
+            excluded=True,
+        )
+
+    if request.day_of_week != candidate.day_of_week:
+        return MatchEvaluation(
+            candidate_id=candidate.candidate_id,
+            score=0,
+            overlap_minutes=0,
+            match_reasons=["Weekday mismatch"],
             excluded=True,
         )
 

@@ -64,104 +64,85 @@
     },
   };
 
+  const weekdays = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+  const allWeekHours = Object.fromEntries(weekdays.map((day) => [day, "06:00-20:00"]));
+  const gymHours = Object.fromEntries(
+    weekdays.map((day) => [day, ["saturday", "sunday"].includes(day) ? "06:00-20:00" : "05:00-22:00"])
+  );
+  const uomHours = {
+    monday: "05:30-22:00",
+    tuesday: "05:30-22:00",
+    wednesday: "05:30-22:00",
+    thursday: "05:30-22:00",
+    friday: "05:30-20:00",
+    saturday: "09:00-18:00",
+    sunday: "13:00-18:00",
+  };
+  const lifeTimeHours = {
+    monday: "04:00-24:00",
+    tuesday: "04:00-24:00",
+    wednesday: "04:00-24:00",
+    thursday: "04:00-24:00",
+    friday: "04:00-22:00",
+    saturday: "05:00-22:00",
+    sunday: "05:00-22:00",
+  };
+  const crunchHours = {
+    monday: "05:00-24:00",
+    tuesday: "00:00-24:00",
+    wednesday: "00:00-24:00",
+    thursday: "00:00-24:00",
+    friday: "00:00-23:00",
+    saturday: "07:00-21:00",
+    sunday: "07:00-21:00",
+  };
+  const allDayHours = Object.fromEntries(weekdays.map((day) => [day, "00:00-24:00"]));
+  function makeVenue(id, name, venue_type, supported_sports, area, capacity, lat, lng, operating_hours, hours_is_estimate = true, base_active = 0) {
+    return {
+      id, name, venue_type, supported_sports, area, capacity, lat, lng, operating_hours,
+      hours_is_estimate, base_active,
+      amenities: ["Public facility", "Check current schedule before visiting"],
+    };
+  }
+
   const db = {
     venues: [
-      {
-        id: "court_01",
-        name: "Midtown Hardwood Pavilion",
-        venue_type: "basketball_court",
-        supported_sports: ["basketball"],
-        area: "Midtown",
-        capacity: 20,
-        amenities: ["2 Full Hardwood Courts", "Scoreboards", "Locker Rooms", "Water Station"],
-        base_active: 11,
-        lat: 37.7845,
-        lng: -122.4089,
-      },
-      {
-        id: "court_02",
-        name: "Westside Park Outdoor Hoops",
-        venue_type: "basketball_court",
-        supported_sports: ["basketball"],
-        area: "Westside",
-        capacity: 16,
-        amenities: ["Lighted Night Courts", "3v3 & 5v5 Runs", "Bleachers"],
-        base_active: 4,
-        lat: 37.779,
-        lng: -122.4215,
-      },
-      {
-        id: "golf_01",
-        name: "Lakeside Championship Golf Course",
-        venue_type: "golf_course",
-        supported_sports: ["golf"],
-        area: "Lakeside",
-        capacity: 36,
-        amenities: ["18-Hole Par 72", "Putting Green", "Short-Game Bunker", "Cart Rental"],
-        base_active: 16,
-        lat: 37.725,
-        lng: -122.493,
-      },
-      {
-        id: "golf_02",
-        name: "Memphis Municipal Golf Course",
-        venue_type: "golf_course",
-        supported_sports: ["golf"],
-        area: "Memphis",
-        capacity: 20,
-        amenities: ["9-Hole Par 31", "Toptracer Driving Bays", "Chipping Area"],
-        base_active: 5,
-        lat: 37.795,
-        lng: -122.435,
-      },
-      {
-        id: "pb_01",
-        name: "Harborview Pickleball Club",
-        venue_type: "pickleball_court",
-        supported_sports: ["pickleball"],
-        area: "Waterfront",
-        capacity: 16,
-        amenities: ["8 Cushioned Courts", "Paddle Demo Rack", "Challenge Court"],
-        base_active: 10,
-        lat: 37.7985,
-        lng: -122.3965,
-      },
-      {
-        id: "pb_02",
-        name: "Memphis Neighborhood Pickleball Courts",
-        venue_type: "pickleball_court",
-        supported_sports: ["pickleball"],
-        area: "Memphis",
-        capacity: 12,
-        amenities: ["6 Outdoor Courts", "Open Play Queue", "Night Lighting"],
-        base_active: 10,
-        lat: 37.7812,
-        lng: -122.414,
-      },
-      {
-        id: "gym_01",
-        name: "University of Memphis Recreation & Fitness Center",
-        venue_type: "workout_gym",
-        supported_sports: ["workout"],
-        area: "University District",
-        capacity: 24,
-        amenities: ["8 Power Racks", "Competition Platforms", "Dumbbells to 150 lb", "Sauna"],
-        base_active: 20,
-        lat: 37.7858,
-        lng: -122.4062,
-      },
-      {
-        id: "gym_02",
-        name: "Apex Conditioning & Turf Club",
-        venue_type: "multi_sport",
-        supported_sports: ["workout", "basketball", "pickleball"],
-        area: "SoMa",
-        capacity: 25,
-        amenities: ["40-yd Sled Turf", "HIIT Rig", "Indoor Half-Court", "Recovery Lounge"],
-        base_active: 6,
-        lat: 37.7765,
-        lng: -122.399,
-      },
+      makeVenue("court_01", "R. Brad Martin Student Wellness Center", "basketball_court", ["basketball"], "University District", 20, 35.1186, -89.938, uomHours, true, 11),
+      makeVenue("court_02", "Overton Park Basketball Courts", "basketball_court", ["basketball"], "Midtown", 16, 35.1353, -89.9946, allWeekHours, true, 4),
+      makeVenue("golf_01", "Overton Park 9", "golf_course", ["golf"], "Midtown", 36, 35.1353, -89.9946, allWeekHours, true, 16),
+      makeVenue("golf_02", "Galloway Golf Course", "golf_course", ["golf"], "East Memphis", 20, 35.1375, -89.8705, allWeekHours, true, 5),
+      makeVenue("golf_03", "The Links at Audubon", "golf_course", ["golf"], "East Memphis", 24, 35.103, -89.871, allWeekHours),
+      makeVenue("golf_04", "Wedgewood Golf Club", "golf_course", ["golf"], "Olive Branch", 36, 34.95544, -89.89699, allWeekHours),
+      makeVenue("golf_05", "Brownstone Country Club and Resort", "golf_course", ["golf"], "Marion", 36, 35.19672, -90.20498, allWeekHours),
+      makeVenue("golf_06", "Southaven Golf Center", "golf_course", ["golf"], "Southaven", 20, 34.99042, -89.97395, allWeekHours),
+      makeVenue("golf_07", "Orgill Golf Course", "golf_course", ["golf"], "Millington", 24, 35.33166, -89.89458, allWeekHours),
+      makeVenue("golf_08", "Timber Truss Golf Course", "golf_course", ["golf"], "Olive Branch", 36, 34.98118, -89.82318, allWeekHours),
+      makeVenue("golf_09", "Lakeland Golf Club", "golf_course", ["golf"], "Lakeland", 24, 35.21497, -89.74649, allWeekHours),
+      makeVenue("golf_10", "Forest Hill Golf Course", "golf_course", ["golf"], "Drummonds", 24, 35.4674, -89.95634, allWeekHours),
+      makeVenue("pb_01", "University of Memphis Sports Complex Pickleball Courts", "pickleball_court", ["pickleball"], "University District", 16, 35.1145, -89.936, uomHours),
+      makeVenue("pb_02", "Memphis Neighborhood Pickleball Courts", "pickleball_court", ["pickleball"], "Memphis", 12, 35.1495, -90.049, allWeekHours),
+      makeVenue("gym_01", "R. Brad Martin Student Wellness Center", "workout_gym", ["workout"], "University District", 24, 35.1186, -89.938, uomHours, true, 20),
+      makeVenue("gym_02", "University of Memphis Sports Complex", "multi_sport", ["workout", "basketball", "pickleball"], "University District", 25, 35.1145, -89.936, uomHours, true, 6),
+      makeVenue("gym_03", "Life Time Collierville", "workout_gym", ["workout"], "Collierville", 40, 35.0544438, -89.7308349, lifeTimeHours, false),
+      makeVenue("gym_04", "Crunch Fitness - White Station", "workout_gym", ["workout"], "East Memphis", 30, 35.105, -89.888, crunchHours, false),
+      makeVenue("gym_05", "Planet Fitness - Memphis Summer Ave", "workout_gym", ["workout"], "Summer Ave", 24, 35.1495772, -89.9045018, gymHours),
+      makeVenue("gym_06", "Planet Fitness - Memphis Midtown", "workout_gym", ["workout"], "Midtown", 24, 35.142372, -90.0061508, gymHours),
+      makeVenue("gym_07", "Planet Fitness - Memphis Village Plaza", "workout_gym", ["workout"], "South Memphis", 24, 35.0613029, -89.9083167, gymHours),
+      makeVenue("gym_08", "Planet Fitness - Bartlett", "workout_gym", ["workout"], "Bartlett", 24, 35.2053025, -89.8718618, gymHours),
+      makeVenue("gym_09", "Planet Fitness - Memphis Whitehaven", "workout_gym", ["workout"], "Whitehaven", 24, 35.036375, -90.023929, gymHours),
+      makeVenue("gym_10", "Planet Fitness - Germantown", "workout_gym", ["workout"], "Germantown", 24, 35.094288, -89.80381, gymHours, false),
+      makeVenue("gym_11", "Planet Fitness - Memphis Winchester Rd", "workout_gym", ["workout"], "Winchester Rd", 24, 35.0510318, -89.8264846, gymHours),
+      makeVenue("gym_12", "Planet Fitness - Cordova", "workout_gym", ["workout"], "Cordova", 24, 35.1763342, -89.7914507, gymHours),
+      makeVenue("gym_13", "Planet Fitness - Olive Branch", "workout_gym", ["workout"], "Olive Branch", 24, 34.9614584, -89.8971859, gymHours),
+      makeVenue("gym_14", "Planet Fitness - Horn Lake", "workout_gym", ["workout"], "Horn Lake", 24, 34.9614596, -90.0452904, gymHours),
+      makeVenue("gym_15", "Planet Fitness - Millington", "workout_gym", ["workout"], "Millington", 24, 35.3521036, -89.9009098, gymHours),
+      makeVenue("gym_16", "ATC Fitness - Arlington", "workout_gym", ["workout"], "Arlington", 24, 35.2915602, -89.6728784, allDayHours, false),
+      makeVenue("gym_17", "ATC Fitness - Bartlett", "workout_gym", ["workout"], "Bartlett", 24, 35.2073597, -89.8418697, allDayHours, false),
+      makeVenue("gym_18", "ATC Fitness - Collierville", "workout_gym", ["workout"], "Collierville", 24, 35.0490135, -89.6956398, allDayHours, false),
+      makeVenue("gym_19", "ATC Fitness - Cordova", "workout_gym", ["workout"], "Cordova", 24, 35.1528149, -89.7923068, allDayHours, false),
+      makeVenue("gym_20", "ATC Fitness - East Memphis", "workout_gym", ["workout"], "East Memphis", 24, 35.0703356, -89.8442464, allDayHours, false),
+      makeVenue("gym_21", "ATC Fitness - Exeter", "workout_gym", ["workout"], "Germantown", 24, 35.0928484, -89.8041029, allDayHours, false),
+      makeVenue("gym_22", "ATC Fitness - Forest Hill", "workout_gym", ["workout"], "Germantown", 24, 35.0656756, -89.7581623, allDayHours, false),
     ],
     users: {
       u_me: {
@@ -228,7 +209,7 @@
         id: "u_samir",
         display_name: "Samir Patel",
         bio: "Bench hypertrophy sessions + Saturday pickleball.",
-        home_area: "SoMa",
+        home_area: "East Memphis",
         location_sharing_enabled: true,
         network_user_ids: [],
         preferences: [
@@ -240,11 +221,11 @@
         id: "u_tessa",
         display_name: "Tessa Lindqvist",
         bio: "Functional HIIT circuits + mixed doubles pickleball.",
-        home_area: "SoMa",
+        home_area: "East Memphis",
         location_sharing_enabled: true,
         network_user_ids: [],
         preferences: [
-          { sport: "workout", skill_level: 4, format: "hiit_circuit", training_plan: "hiit_core", window: "17:00-18:30", preferred_venue_id: "gym_02" },
+          { sport: "workout", skill_level: 4, format: "hiit_circuit", training_plan: "hiit_core", window: "17:00-18:30", preferred_venue_id: "gym_03" },
           { sport: "pickleball", skill_level: 3, format: "mixed_doubles", training_plan: "third_shot_drop", window: "09:30-11:30", preferred_venue_id: "pb_02" },
         ],
       },
@@ -252,7 +233,7 @@
         id: "u_liam",
         display_name: "Liam O'Connor",
         bio: "12-handicap walker; brisk pace for 18 or twilight 9.",
-        home_area: "Lakeside",
+        home_area: "Midtown",
         location_sharing_enabled: true,
         network_user_ids: [],
         preferences: [
@@ -264,7 +245,7 @@
         id: "u_grace",
         display_name: "Grace Kim",
         bio: "Working on wedge distance control and relaxed 9-hole rounds.",
-        home_area: "North Hills",
+        home_area: "Bartlett",
         location_sharing_enabled: true,
         network_user_ids: [],
         preferences: [
@@ -275,7 +256,7 @@
         id: "u_noah",
         display_name: "Noah Alvarez",
         bio: "Low-handicap golfer & tournament 4.0 pickleball player.",
-        home_area: "Lakeside",
+        home_area: "Midtown",
         location_sharing_enabled: true,
         network_user_ids: [],
         preferences: [
@@ -287,7 +268,7 @@
         id: "u_priya",
         display_name: "Priya Nair",
         bio: "DUPR 3.5 doubles player focused on kitchen resets.",
-        home_area: "Waterfront",
+        home_area: "University District",
         location_sharing_enabled: true,
         network_user_ids: [],
         preferences: [
@@ -304,7 +285,7 @@
         sport: "basketball",
         format: "5v5",
         venue_id: "court_01",
-        venue_name: "Midtown Hardwood Pavilion",
+        venue_name: "R. Brad Martin Student Wellness Center",
         window: "18:00-20:00",
         skill_min: 3,
         skill_max: 4,
@@ -320,7 +301,7 @@
         sport: "golf",
         format: "9-hole",
         venue_id: "golf_02",
-        venue_name: "Memphis Municipal Golf Course",
+        venue_name: "Galloway Golf Course",
         window: "15:30-18:00",
         skill_min: 2,
         skill_max: 4,
@@ -336,7 +317,7 @@
         sport: "pickleball",
         format: "doubles",
         venue_id: "pb_01",
-        venue_name: "Harborview Pickleball Club",
+        venue_name: "University of Memphis Sports Complex Pickleball Courts",
         window: "09:00-11:00",
         skill_min: 3,
         skill_max: 4,
@@ -352,7 +333,7 @@
         sport: "workout",
         format: "hypertrophy_split",
         venue_id: "gym_01",
-        venue_name: "University of Memphis Recreation & Fitness Center",
+        venue_name: "R. Brad Martin Student Wellness Center",
         window: "17:30-19:00",
         skill_min: 2,
         skill_max: 4,
@@ -373,6 +354,37 @@
   function parseWin(w) {
     const [a, b] = w.split("-");
     return [parseMin(a), parseMin(b)];
+  }
+
+  function validateVenueWindow(venueId, day, window) {
+    if (!venueId) return;
+    const venue = db.venues.find((item) => item.id === venueId);
+    if (!venue) throw new Error(`Venue '${venueId}' not found`);
+    const hours = venue.operating_hours?.[day];
+    if (!hours) throw new Error(`${venue.name} is closed on ${day}`);
+    const [start, end] = parseWin(window);
+    const [opensAt, closesAt] = parseWin(hours);
+    if (start < opensAt || end > closesAt) {
+      throw new Error(
+        `${venue.name} is open ${hours} on ${day}; availability ${window} must fit within those hours`
+      );
+    }
+  }
+
+  function validatePreferences(preferences) {
+    for (const preference of preferences) {
+      if (!preference.preferred_venue_id || !preference.window) continue;
+      const venue = db.venues.find((item) => item.id === preference.preferred_venue_id);
+      if (!venue) throw new Error(`Venue '${preference.preferred_venue_id}' not found`);
+      if (!venue.supported_sports.includes(preference.sport)) {
+        throw new Error(`Venue '${venue.id}' does not support '${preference.sport}'`);
+      }
+      validateVenueWindow(
+        venue.id,
+        preference.day_of_week || "monday",
+        preference.window
+      );
+    }
   }
 
   function haversineKm(lat1, lon1, lat2, lon2) {
@@ -401,6 +413,8 @@
       area: v.area,
       capacity: v.capacity,
       amenities: v.amenities,
+      operating_hours: v.operating_hours,
+      hours_is_estimate: v.hours_is_estimate,
       active_count: active,
       utilization_pct: pct,
       status,
@@ -414,13 +428,17 @@
       bio: u.bio,
       home_area: u.home_area,
       location_sharing_enabled: u.location_sharing_enabled,
-      preferences: u.preferences,
+      preferences: u.preferences.map((preference) => ({
+        ...preference,
+        day_of_week: preference.day_of_week || "monday",
+      })),
       network_count: u.network_user_ids.length,
     };
   }
 
   function discoverMatches(req) {
     const [rStart, rEnd] = parseWin(req.window);
+    const requestedDay = req.day_of_week || "monday";
     const requester = db.users[req.requester_id];
     const netSet = new Set(requester ? requester.network_user_ids : []);
     const venueMap = Object.fromEntries(db.venues.map((v) => [v.id, v]));
@@ -431,6 +449,7 @@
       if (u.id === req.requester_id) continue;
       for (const p of u.preferences) {
         if (p.sport !== req.sport || !p.window) continue;
+        if ((p.day_of_week || "monday") !== requestedDay) continue;
         const [cStart, cEnd] = parseWin(p.window);
         const overlap = Math.max(0, Math.min(rEnd, cEnd) - Math.max(rStart, cStart));
         if (overlap <= 0) continue;
@@ -510,6 +529,7 @@
           home_area: u.home_area,
           skill_level: p.skill_level,
           window: p.window,
+          day_of_week: p.day_of_week || "monday",
           venue_name: venueMap[p.preferred_venue_id]?.name || null,
           distance_band: band,
           format: p.format,
@@ -640,7 +660,10 @@
       if (typeof body.location_sharing_enabled === "boolean") {
         u.location_sharing_enabled = body.location_sharing_enabled;
       }
-      if (Array.isArray(body.preferences)) u.preferences = body.preferences;
+      if (Array.isArray(body.preferences)) {
+        validatePreferences(body.preferences);
+        u.preferences = body.preferences;
+      }
       return publicUser(u);
     }
     if (pathname.startsWith("/users/") && method === "GET") {
@@ -648,6 +671,11 @@
       return publicUser(db.users[uid]);
     }
     if (pathname === "/matches/discover" && method === "POST") {
+      validateVenueWindow(
+        body.venue_id,
+        body.day_of_week || "monday",
+        body.window
+      );
       return discoverMatches(body);
     }
     if (pathname === "/checkins" && method === "POST") {
@@ -676,10 +704,22 @@
       return publicUser(u);
     }
     if (pathname === "/sessions" && method === "GET") {
-      return db.sessions;
+      return db.sessions.map((session) => ({
+        ...session,
+        day_of_week: session.day_of_week || "monday",
+      }));
     }
     if (pathname === "/sessions" && method === "POST") {
-      const venue = db.venues.find((v) => v.id === body.venue_id) || db.venues[0];
+      const venue = db.venues.find((v) => v.id === body.venue_id);
+      if (!venue) throw new Error(`Venue '${body.venue_id}' not found`);
+      if (!venue.supported_sports.includes(body.sport)) {
+        throw new Error(`Venue '${venue.id}' does not support '${body.sport}'`);
+      }
+      validateVenueWindow(
+        venue.id,
+        body.day_of_week || "monday",
+        body.window
+      );
       const host = db.users[body.host_user_id];
       const ses = {
         id: `ses_${Date.now()}`,
@@ -689,6 +729,7 @@
         venue_id: venue.id,
         venue_name: venue.name,
         window: body.window,
+        day_of_week: body.day_of_week || "monday",
         skill_min: 1,
         skill_max: 5,
         max_players: body.max_players || 4,

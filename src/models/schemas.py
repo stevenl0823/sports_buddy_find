@@ -9,6 +9,9 @@ from typing import Any, Literal
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 PRIMARY_SPORTS: tuple[str, ...] = ("basketball", "golf", "pickleball", "workout")
+DAY_OF_WEEK_KEYS: tuple[str, ...] = (
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"
+)
 
 SPORT_CATALOG: dict[str, dict[str, Any]] = {
     "basketball": {
@@ -63,6 +66,7 @@ SPORT_CATALOG: dict[str, dict[str, Any]] = {
 }
 
 OccupancyStatus = Literal["QUIET", "MODERATE", "PEAK"]
+DayOfWeek = Literal["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 VenueType = Literal[
     "basketball_court",
     "golf_course",
@@ -174,6 +178,7 @@ class SportPreference(BaseModel):
         default=None,
         description="Preferred availability window in HH:MM-HH:MM format",
     )
+    day_of_week: DayOfWeek = "monday"
     preferred_venue_id: str | None = Field(
         default=None,
         validation_alias=AliasChoices("preferred_venue_id", "venue_id", "venue"),
@@ -291,10 +296,22 @@ class Venue(BaseModel):
     area: str = Field(default="Central", max_length=80)
     capacity: int = Field(..., gt=0, description="Maximum active athlete capacity (must be > 0)")
     amenities: list[str] = Field(default_factory=list)
+    operating_hours: dict[str, str | None] = Field(default_factory=dict)
+    hours_is_estimate: bool = True
 
     # Internal-only coordinates used exclusively for coarse distance-band calculation
     lat: float | None = Field(default=None, ge=-90.0, le=90.0, exclude=True, repr=False)
     lng: float | None = Field(default=None, ge=-180.0, le=180.0, exclude=True, repr=False)
+
+    @field_validator("operating_hours")
+    @classmethod
+    def _validate_operating_hours(cls, hours: dict[str, str | None]) -> dict[str, str | None]:
+        for day, window in hours.items():
+            if day not in DAY_OF_WEEK_KEYS:
+                raise ValueError(f"Invalid operating-hours weekday: {day}")
+            if window is not None:
+                parse_time_window(window=window)
+        return hours
 
     @field_validator("supported_sports")
     @classmethod
@@ -312,6 +329,8 @@ class PublicVenue(BaseModel):
     area: str
     capacity: int
     amenities: list[str]
+    operating_hours: dict[str, str | None] = Field(default_factory=dict)
+    hours_is_estimate: bool = True
     active_count: int = 0
     utilization_pct: int = 0
     status: OccupancyStatus = "QUIET"
@@ -401,6 +420,7 @@ class MatchCandidate(BaseModel):
         validation_alias=AliasChoices("skill_level", "skill"),
     )
     window: str | None = None
+    day_of_week: DayOfWeek = "monday"
     start_time: str | None = None
     end_time: str | None = None
     venue_id: str | None = Field(
@@ -454,6 +474,7 @@ class MatchRequest(BaseModel):
         validation_alias=AliasChoices("skill_level", "skill"),
     )
     window: str | None = None
+    day_of_week: DayOfWeek = "monday"
     start_time: str | None = None
     end_time: str | None = None
     venue_id: str | None = Field(
@@ -511,6 +532,7 @@ class EnrichedMatchItem(MatchItem):
     home_area: str
     skill_level: int
     window: str
+    day_of_week: DayOfWeek = "monday"
     venue_name: str | None = None
     distance_band: str
     format: str | None = None
@@ -531,6 +553,7 @@ class TeamSession(BaseModel):
     venue_id: str
     venue_name: str
     window: str
+    day_of_week: DayOfWeek = "monday"
     skill_min: int = Field(default=1, ge=1, le=5)
     skill_max: int = Field(default=5, ge=1, le=5)
     max_players: int = Field(..., ge=2, le=30)
@@ -568,6 +591,7 @@ class TeamSessionCreate(BaseModel):
     training_plan: str | None = None
     venue_id: str
     window: str
+    day_of_week: DayOfWeek = "monday"
     skill_min: int = Field(default=1, ge=1, le=5)
     skill_max: int = Field(default=5, ge=1, le=5)
     max_players: int = Field(default=4, ge=2, le=30)

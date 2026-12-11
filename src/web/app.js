@@ -4,6 +4,7 @@
    ========================================================================== */
 
 const CURRENT_USER_ID = "u_me";
+const DAY_KEYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 
 const state = {
   lang: "en",
@@ -128,6 +129,7 @@ function applyStaticTranslations() {
   document.getElementById("label-skill-tier").textContent = dict.labelSkill;
   document.getElementById("label-start-time").textContent = dict.labelFrom;
   document.getElementById("label-end-time").textContent = dict.labelUntil;
+  document.getElementById("label-input-day").textContent = dict.labelDay;
   document.getElementById("label-input-venue").textContent = dict.labelVenue;
   document.getElementById("label-input-format").textContent = dict.labelFormat;
   document.getElementById("label-input-plan").textContent = dict.labelPlan;
@@ -150,6 +152,7 @@ function applyStaticTranslations() {
   document.getElementById("label-host-spots").textContent = dict.hostSpotsLabel;
   document.getElementById("label-host-start").textContent = dict.hostStartLabel;
   document.getElementById("label-host-end").textContent = dict.hostEndLabel;
+  document.getElementById("label-host-day").textContent = dict.hostDayLabel;
   document.getElementById("label-host-notes").textContent = dict.hostNotesLabel;
   document.getElementById("host-notes").placeholder = dict.hostNotesPlaceholder;
   document.getElementById("btn-submit-host-session").textContent = dict.btnPublishSession;
@@ -164,6 +167,8 @@ function applyStaticTranslations() {
   document.getElementById("chatbot-input").placeholder = dict.chatPlaceholder;
   document.getElementById("chatbot-send-btn").textContent = dict.chatSend;
 
+  populateDayOptions("input-day-of-week");
+  populateDayOptions("host-day-of-week");
   setSkillSelection(state.selectedSkill);
 }
 
@@ -220,6 +225,8 @@ function refreshDynamicDropdownLabels() {
     ...meta.training_plans.map((p) => `<option value="${p}">${formatSlug(p)}</option>`),
   ].join("");
   planSelect.value = prevPlan;
+  updateHoursHint("input");
+  updateHoursHint("host");
 }
 
 /* --- Data Loading & Synchronization --- */
@@ -297,6 +304,55 @@ function populateHostVenueOptions(sport) {
   hostVenueSelect.innerHTML = pool
     .map((v) => `<option value="${v.id}">${v.name} (${v.area})</option>`)
     .join("");
+  updateHoursHint("host");
+}
+
+function populateDayOptions(selectId) {
+  const select = document.getElementById(selectId);
+  if (!select) return;
+  const previous = select.value;
+  select.innerHTML = DAY_KEYS.map(
+    (day) => `<option value="${day}">${t().days[day]}</option>`
+  ).join("");
+  select.value = DAY_KEYS.includes(previous) ? previous : "monday";
+}
+
+function selectedVenueHours(venueId, day) {
+  const venue = state.venues.find((item) => item.id === venueId);
+  return venue ? { venue, hours: venue.operating_hours?.[day] ?? null } : null;
+}
+
+function updateHoursHint(formName) {
+  const isHost = formName === "host";
+  const venueId = document.getElementById(isHost ? "host-venue" : "input-venue").value;
+  const day = document.getElementById(isHost ? "host-day-of-week" : "input-day-of-week").value;
+  const hint = document.getElementById(isHost ? "host-hours-hint" : "input-hours-hint");
+  const selection = selectedVenueHours(venueId, day);
+  if (!selection) {
+    hint.textContent = "";
+    return;
+  }
+  const hoursLabel = selection.hours || t().hoursClosed;
+  const estimateLabel = selection.venue.hours_is_estimate ? ` — ${t().hoursEstimated}` : "";
+  hint.textContent = `${t().facilityHours} (${t().days[day]}): ${hoursLabel}${estimateLabel}`;
+}
+
+function isWithinVenueHours(venueId, day, startTime, endTime) {
+  if (!venueId) return true;
+  const selection = selectedVenueHours(venueId, day);
+  if (!selection || !selection.hours) {
+    showToast(t().toastVenueClosed(selection?.venue.name || venueId, t().days[day]), "error");
+    return false;
+  }
+  const [opensAt, closesAt] = selection.hours.split("-");
+  if (startTime < opensAt || endTime > closesAt) {
+    showToast(
+      t().toastOutsideHours(selection.venue.name, t().days[day], selection.hours),
+      "error"
+    );
+    return false;
+  }
+  return true;
 }
 
 function syncFormWithSport(sport) {
@@ -334,6 +390,7 @@ function syncFormWithSport(sport) {
 
   if (savedPref) {
     setSkillSelection(savedPref.skill_level);
+    document.getElementById("input-day-of-week").value = savedPref.day_of_week || "monday";
     if (savedPref.window && savedPref.window.includes("-")) {
       const [s, e] = savedPref.window.split("-");
       document.getElementById("input-start-time").value = s;
@@ -348,6 +405,7 @@ function syncFormWithSport(sport) {
     if (savedPref.training_plan) planSelect.value = savedPref.training_plan;
   } else {
     setSkillSelection(3);
+    document.getElementById("input-day-of-week").value = "monday";
     if (sportVenues[0]) venueSelect.value = sportVenues[0].id;
     if (meta.formats[0]) formatSelect.value = meta.formats[0];
     if (meta.training_plans[0]) planSelect.value = meta.training_plans[0];
@@ -357,6 +415,9 @@ function syncFormWithSport(sport) {
   document.getElementById("host-format").value = meta.formats[0] || "open";
   document.getElementById("host-max-players").value = meta.default_team_size || 4;
   populateHostVenueOptions(sport);
+  document.getElementById("host-day-of-week").value = "monday";
+  updateHoursHint("input");
+  updateHoursHint("host");
 }
 
 function renderMatches() {
@@ -407,7 +468,7 @@ function renderMatches() {
               <span class="distance-badge">${distLabel}</span>
             </h3>
             <p class="match-subline">
-              ${dict.tierWord} ${m.skill_level} · ${dict.windowWord} ${m.window} (${dict.overlapShort(m.overlap_minutes)}) · ${venueInfo}${formatBadge}${planBadge}
+              ${dict.tierWord} ${m.skill_level} · ${dict.days[m.day_of_week] || dict.days.monday} · ${dict.windowWord} ${m.window} (${dict.overlapShort(m.overlap_minutes)}) · ${venueInfo}${formatBadge}${planBadge}
             </p>
             <div class="reason-tags">${reasonsHtml}</div>
             <p class="match-safety-note" role="note">
@@ -446,6 +507,10 @@ function renderVenues() {
         .slice(0, 3)
         .map((a) => `<span class="amenity-chip">${a}</span>`)
         .join("");
+      const hoursHtml = Object.entries(v.operating_hours || {})
+        .map(([day, hours]) => `<div>${dict.days[day] || day}: ${hours || dict.hoursClosed}</div>`)
+        .join("");
+      const estimateLabel = v.hours_is_estimate ? ` — ${dict.hoursEstimated}` : "";
 
       const actionHtml = isCheckedInHere
         ? `<button type="button" class="btn-clay js-checkout-btn" id="btn-checkout-${v.id}" data-checkin-id="${state.activeCheckin.id}">${dict.checkOutNow}</button>`
@@ -473,6 +538,10 @@ function renderVenues() {
             </div>
 
             <div class="amenity-row" style="margin-top: 0.8rem;">${amenitiesHtml}</div>
+            <details class="venue-hours">
+              <summary>${dict.facilityHours}${estimateLabel}</summary>
+              <div>${hoursHtml}</div>
+            </details>
           </div>
 
           <div class="venue-footer">
@@ -512,7 +581,7 @@ function renderSessions() {
             <div>
               <h3>${s.title}</h3>
               <div class="session-meta">
-                ${sportDisplayName(s.sport)} (${formatSlug(s.format)}) · ${s.venue_name} · ${s.window} · ${dict.tierWord} ${s.skill_min}–${s.skill_max}
+                ${sportDisplayName(s.sport)} (${formatSlug(s.format)}) · ${s.venue_name} · ${dict.days[s.day_of_week] || dict.days.monday} · ${s.window} · ${dict.tierWord} ${s.skill_min}–${s.skill_max}
               </div>
             </div>
             <span class="spots-pill ${openSpots === 0 ? "is-full" : ""}">
@@ -654,6 +723,7 @@ async function runMatchSearch(savePreference = true) {
   const startTime = document.getElementById("input-start-time").value;
   const endTime = document.getElementById("input-end-time").value;
   const venueId = document.getElementById("input-venue").value || null;
+  const dayOfWeek = document.getElementById("input-day-of-week").value;
   const format = document.getElementById("input-format").value || null;
   const trainingPlan = document.getElementById("input-training-plan").value || null;
 
@@ -661,6 +731,7 @@ async function runMatchSearch(savePreference = true) {
     showToast(t().toastInvalidWindow, "error");
     return;
   }
+  if (!isWithinVenueHours(venueId, dayOfWeek, startTime, endTime)) return;
 
   const windowStr = `${startTime}-${endTime}`;
 
@@ -673,6 +744,7 @@ async function runMatchSearch(savePreference = true) {
         format,
         training_plan: trainingPlan,
         window: windowStr,
+        day_of_week: dayOfWeek,
         preferred_venue_id: venueId,
       });
 
@@ -689,6 +761,7 @@ async function runMatchSearch(savePreference = true) {
         sport,
         skill_level: state.selectedSkill,
         window: windowStr,
+        day_of_week: dayOfWeek,
         venue_id: venueId,
         format,
         training_plan: trainingPlan,
@@ -898,24 +971,35 @@ function bindEvents() {
     populateHostVenueOptions(e.target.value);
   });
 
+  ["input-venue", "input-day-of-week", "input-start-time", "input-end-time"].forEach((id) => {
+    document.getElementById(id).addEventListener("change", () => updateHoursHint("input"));
+  });
+  ["host-venue", "host-day-of-week", "host-start", "host-end"].forEach((id) => {
+    document.getElementById(id).addEventListener("change", () => updateHoursHint("host"));
+  });
+
   hostForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     const start = document.getElementById("host-start").value;
     const end = document.getElementById("host-end").value;
+    const dayOfWeek = document.getElementById("host-day-of-week").value;
+    const venueId = document.getElementById("host-venue").value;
     if (start >= end) {
       showToast(t().toastInvalidWindow, "error");
       return;
     }
+    if (!isWithinVenueHours(venueId, dayOfWeek, start, end)) return;
     try {
       await apiFetch("/sessions", {
         method: "POST",
         body: JSON.stringify({
           title: document.getElementById("host-title").value.trim(),
           sport: document.getElementById("host-sport").value,
-          venue_id: document.getElementById("host-venue").value,
+          venue_id: venueId,
           format: document.getElementById("host-format").value.trim(),
           max_players: Number(document.getElementById("host-max-players").value),
           window: `${start}-${end}`,
+          day_of_week: dayOfWeek,
           host_user_id: CURRENT_USER_ID,
           notes: document.getElementById("host-notes").value.trim(),
         }),

@@ -27,6 +27,7 @@ from src.models.schemas import (
     VenueCheckIn,
     VenueOccupancyResponse,
     normalize_sport,
+    parse_time_window,
 )
 from src.services.matcher import evaluate_candidate, search_matches
 from src.services.occupancy import (
@@ -133,95 +134,146 @@ class InMemoryStore:
             self.checkins.clear()
             self.sessions.clear()
 
+            all_week = {day: "06:00-20:00" for day in (
+                "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"
+            )}
+            gym_hours = {
+                **{day: "05:00-22:00" for day in (
+                    "monday", "tuesday", "wednesday", "thursday", "friday"
+                )},
+                "saturday": "06:00-20:00",
+                "sunday": "06:00-20:00",
+            }
+            uom_hours = {
+                "monday": "05:30-22:00",
+                "tuesday": "05:30-22:00",
+                "wednesday": "05:30-22:00",
+                "thursday": "05:30-22:00",
+                "friday": "05:30-20:00",
+                "saturday": "09:00-18:00",
+                "sunday": "13:00-18:00",
+            }
+            lifetime_hours = {
+                "monday": "04:00-24:00",
+                "tuesday": "04:00-24:00",
+                "wednesday": "04:00-24:00",
+                "thursday": "04:00-24:00",
+                "friday": "04:00-22:00",
+                "saturday": "05:00-22:00",
+                "sunday": "05:00-22:00",
+            }
+            crunch_hours = {
+                "monday": "05:00-24:00",
+                "tuesday": "00:00-24:00",
+                "wednesday": "00:00-24:00",
+                "thursday": "00:00-24:00",
+                "friday": "00:00-23:00",
+                "saturday": "07:00-21:00",
+                "sunday": "07:00-21:00",
+            }
+            always_open = {day: "00:00-24:00" for day in all_week}
+
+            def venue(
+                venue_id: str,
+                name: str,
+                venue_type: str,
+                sports: list[str],
+                area: str,
+                capacity: int,
+                lat: float,
+                lng: float,
+                hours: dict[str, str | None],
+                estimate: bool = True,
+            ) -> Venue:
+                return Venue(
+                    id=venue_id,
+                    name=name,
+                    venue_type=venue_type,
+                    supported_sports=sports,
+                    area=area,
+                    capacity=capacity,
+                    amenities=["Public facility", "Check current schedule before visiting"],
+                    lat=lat,
+                    lng=lng,
+                    operating_hours=hours,
+                    hours_is_estimate=estimate,
+                )
+
             seeded_venues = [
-                Venue(
-                    id="court_01",
-                    name="Midtown Hardwood Pavilion",
-                    venue_type="basketball_court",
-                    supported_sports=["basketball"],
-                    area="Midtown",
-                    capacity=20,
-                    amenities=["2 Full Hardwood Courts", "Scoreboards", "Locker Rooms", "Water Station"],
-                    lat=37.7845,
-                    lng=-122.4089,
-                ),
-                Venue(
-                    id="court_02",
-                    name="Westside Park Outdoor Hoops",
-                    venue_type="basketball_court",
-                    supported_sports=["basketball"],
-                    area="Westside",
-                    capacity=16,
-                    amenities=["Lighted Night Courts", "3v3 & 5v5 Runs", "Bleachers"],
-                    lat=37.7790,
-                    lng=-122.4215,
-                ),
-                Venue(
-                    id="golf_01",
-                    name="Lakeside Championship Golf Course",
-                    venue_type="golf_course",
-                    supported_sports=["golf"],
-                    area="Lakeside",
-                    capacity=36,
-                    amenities=["18-Hole Par 72", "Putting Green", "Short-Game Bunker", "Cart Rental"],
-                    lat=37.7250,
-                    lng=-122.4930,
-                ),
-                Venue(
-                    id="golf_02",
-                    name="Memphis Municipal Golf Course",
-                    venue_type="golf_course",
-                    supported_sports=["golf"],
-                    area="Memphis",
-                    capacity=20,
-                    amenities=["9-Hole Par 31", "Toptracer Driving Bays", "Chipping Area"],
-                    lat=37.7950,
-                    lng=-122.4350,
-                ),
-                Venue(
-                    id="pb_01",
-                    name="Harborview Pickleball Club",
-                    venue_type="pickleball_court",
-                    supported_sports=["pickleball"],
-                    area="Waterfront",
-                    capacity=16,
-                    amenities=["8 Cushioned Courts", "Paddle Demo Rack", "Challenge Court"],
-                    lat=37.7985,
-                    lng=-122.3965,
-                ),
-                Venue(
-                    id="pb_02",
-                    name="Memphis Neighborhood Pickleball Courts",
-                    venue_type="pickleball_court",
-                    supported_sports=["pickleball"],
-                    area="Memphis",
-                    capacity=12,
-                    amenities=["6 Outdoor Courts", "Open Play Queue", "Night Lighting"],
-                    lat=37.7812,
-                    lng=-122.4140,
-                ),
-                Venue(
-                    id="gym_01",
-                    name="University of Memphis Recreation & Fitness Center",
-                    venue_type="workout_gym",
-                    supported_sports=["workout"],
-                    area="University District",
-                    capacity=24,
-                    amenities=["8 Power Racks", "Competition Platforms", "Dumbbells to 150 lb", "Sauna"],
-                    lat=37.7858,
-                    lng=-122.4062,
-                ),
-                Venue(
-                    id="gym_02",
-                    name="Apex Conditioning & Turf Club",
-                    venue_type="multi_sport",
-                    supported_sports=["workout", "basketball", "pickleball"],
-                    area="SoMa",
-                    capacity=25,
-                    amenities=["40-yd Sled Turf", "HIIT Rig", "Indoor Half-Court", "Recovery Lounge"],
-                    lat=37.7765,
-                    lng=-122.3990,
-                ),
+                venue("court_01", "R. Brad Martin Student Wellness Center", "basketball_court",
+                      ["basketball"], "University District", 20, 35.1186, -89.9380, uom_hours),
+                venue("court_02", "Overton Park Basketball Courts", "basketball_court",
+                      ["basketball"], "Midtown", 16, 35.1353, -89.9946, all_week),
+                venue("golf_01", "Overton Park 9", "golf_course", ["golf"], "Midtown",
+                      36, 35.1353, -89.9946, all_week),
+                venue("golf_02", "Galloway Golf Course", "golf_course", ["golf"], "East Memphis",
+                      20, 35.1375, -89.8705, all_week),
+                venue("golf_03", "The Links at Audubon", "golf_course", ["golf"], "East Memphis",
+                      24, 35.1030, -89.8710, all_week),
+                venue("golf_04", "Wedgewood Golf Club", "golf_course", ["golf"], "Olive Branch",
+                      36, 34.95544, -89.89699, all_week),
+                venue("golf_05", "Brownstone Country Club and Resort", "golf_course", ["golf"],
+                      "Marion", 36, 35.19672, -90.20498, all_week),
+                venue("golf_06", "Southaven Golf Center", "golf_course", ["golf"], "Southaven",
+                      20, 34.99042, -89.97395, all_week),
+                venue("golf_07", "Orgill Golf Course", "golf_course", ["golf"], "Millington",
+                      24, 35.33166, -89.89458, all_week),
+                venue("golf_08", "Timber Truss Golf Course", "golf_course", ["golf"], "Olive Branch",
+                      36, 34.98118, -89.82318, all_week),
+                venue("golf_09", "Lakeland Golf Club", "golf_course", ["golf"], "Lakeland",
+                      24, 35.21497, -89.74649, all_week),
+                venue("golf_10", "Forest Hill Golf Course", "golf_course", ["golf"], "Drummonds",
+                      24, 35.4674, -89.95634, all_week),
+                venue("pb_01", "University of Memphis Sports Complex Pickleball Courts",
+                      "pickleball_court", ["pickleball"], "University District", 16, 35.1145,
+                      -89.9360, uom_hours),
+                venue("pb_02", "Memphis Neighborhood Pickleball Courts", "pickleball_court",
+                      ["pickleball"], "Memphis", 12, 35.1495, -90.0490, all_week),
+                venue("gym_01", "R. Brad Martin Student Wellness Center", "workout_gym",
+                      ["workout"], "University District", 24, 35.1186, -89.9380, uom_hours),
+                venue("gym_02", "University of Memphis Sports Complex", "multi_sport",
+                      ["workout", "basketball", "pickleball"], "University District", 25, 35.1145,
+                      -89.9360, uom_hours),
+                venue("gym_03", "Life Time Collierville", "workout_gym", ["workout"],
+                      "Collierville", 40, 35.0544438, -89.7308349, lifetime_hours, False),
+                venue("gym_04", "Crunch Fitness - White Station", "workout_gym", ["workout"],
+                      "East Memphis", 30, 35.1050, -89.8880, crunch_hours, False),
+                venue("gym_05", "Planet Fitness - Memphis Summer Ave", "workout_gym",
+                      ["workout"], "Summer Ave", 24, 35.1495772, -89.9045018, gym_hours),
+                venue("gym_06", "Planet Fitness - Memphis Midtown", "workout_gym",
+                      ["workout"], "Midtown", 24, 35.142372, -90.0061508, gym_hours),
+                venue("gym_07", "Planet Fitness - Memphis Village Plaza", "workout_gym",
+                      ["workout"], "South Memphis", 24, 35.0613029, -89.9083167, gym_hours),
+                venue("gym_08", "Planet Fitness - Bartlett", "workout_gym",
+                      ["workout"], "Bartlett", 24, 35.2053025, -89.8718618, gym_hours),
+                venue("gym_09", "Planet Fitness - Memphis Whitehaven", "workout_gym",
+                      ["workout"], "Whitehaven", 24, 35.036375, -90.023929, gym_hours),
+                venue("gym_10", "Planet Fitness - Germantown", "workout_gym",
+                      ["workout"], "Germantown", 24, 35.094288, -89.80381, gym_hours, False),
+                venue("gym_11", "Planet Fitness - Memphis Winchester Rd", "workout_gym",
+                      ["workout"], "Winchester Rd", 24, 35.0510318, -89.8264846, gym_hours),
+                venue("gym_12", "Planet Fitness - Cordova", "workout_gym",
+                      ["workout"], "Cordova", 24, 35.1763342, -89.7914507, gym_hours),
+                venue("gym_13", "Planet Fitness - Olive Branch", "workout_gym",
+                      ["workout"], "Olive Branch", 24, 34.9614584, -89.8971859, gym_hours),
+                venue("gym_14", "Planet Fitness - Horn Lake", "workout_gym",
+                      ["workout"], "Horn Lake", 24, 34.9614596, -90.0452904, gym_hours),
+                venue("gym_15", "Planet Fitness - Millington", "workout_gym",
+                      ["workout"], "Millington", 24, 35.3521036, -89.9009098, gym_hours),
+                venue("gym_16", "ATC Fitness - Arlington", "workout_gym", ["workout"],
+                      "Arlington", 24, 35.2915602, -89.6728784, always_open, False),
+                venue("gym_17", "ATC Fitness - Bartlett", "workout_gym", ["workout"],
+                      "Bartlett", 24, 35.2073597, -89.8418697, always_open, False),
+                venue("gym_18", "ATC Fitness - Collierville", "workout_gym", ["workout"],
+                      "Collierville", 24, 35.0490135, -89.6956398, always_open, False),
+                venue("gym_19", "ATC Fitness - Cordova", "workout_gym", ["workout"],
+                      "Cordova", 24, 35.1528149, -89.7923068, always_open, False),
+                venue("gym_20", "ATC Fitness - East Memphis", "workout_gym", ["workout"],
+                      "East Memphis", 24, 35.0703356, -89.8442464, always_open, False),
+                venue("gym_21", "ATC Fitness - Exeter", "workout_gym", ["workout"],
+                      "Germantown", 24, 35.0928484, -89.8041029, always_open, False),
+                venue("gym_22", "ATC Fitness - Forest Hill", "workout_gym", ["workout"],
+                      "Germantown", 24, 35.0656756, -89.7581623, always_open, False),
             ]
             for v in seeded_venues:
                 self.venues[v.id] = v
@@ -249,6 +301,7 @@ class InMemoryStore:
                             format="hypertrophy_split",
                             training_plan="leg_day",
                             window="17:30-19:00",
+                            day_of_week="monday",
                             preferred_venue_id="gym_01",
                         ),
                         SportPreference(
@@ -271,8 +324,8 @@ class InMemoryStore:
                     network_user_ids=["u_marcus", "u_elena"],
                     email="jordan.private@example.com",
                     phone="+1-555-0100",
-                    lat=37.7848,
-                    lng=-122.4085,
+                    lat=35.1495,
+                    lng=-90.049,
                 ),
                 UserProfile(
                     id="u_marcus",
@@ -301,8 +354,8 @@ class InMemoryStore:
                     network_user_ids=["u_me"],
                     email="marcus.private@example.com",
                     phone="+1-555-0101",
-                    lat=37.7840,
-                    lng=-122.4092,
+                    lat=35.1495,
+                    lng=-90.049,
                 ),
                 UserProfile(
                     id="u_devon",
@@ -317,13 +370,14 @@ class InMemoryStore:
                             format="5v5",
                             training_plan="full_court_run",
                             window="18:00-20:00",
+                            day_of_week="monday",
                             preferred_venue_id="court_01",
                         )
                     ],
                     email="devon.private@example.com",
                     phone="+1-555-0102",
-                    lat=37.7794,
-                    lng=-122.4210,
+                    lat=35.1495,
+                    lng=-90.049,
                 ),
                 UserProfile(
                     id="u_kyle",
@@ -343,8 +397,8 @@ class InMemoryStore:
                     ],
                     email="kyle.private@example.com",
                     phone="+1-555-0103",
-                    lat=37.7788,
-                    lng=-122.4220,
+                    lat=35.1495,
+                    lng=-90.049,
                 ),
                 UserProfile(
                     id="u_elena",
@@ -373,14 +427,14 @@ class InMemoryStore:
                     network_user_ids=["u_me"],
                     email="elena.private@example.com",
                     phone="+1-555-0104",
-                    lat=37.7860,
-                    lng=-122.4065,
+                    lat=35.1495,
+                    lng=-90.049,
                 ),
                 UserProfile(
                     id="u_samir",
                     display_name="Samir Patel",
                     bio="Bench & incline hypertrophy sessions + Saturday morning pickleball.",
-                    home_area="SoMa",
+                    home_area="East Memphis",
                     location_sharing_enabled=True,
                     preferences=[
                         SportPreference(
@@ -402,14 +456,14 @@ class InMemoryStore:
                     ],
                     email="samir.private@example.com",
                     phone="+1-555-0105",
-                    lat=37.7770,
-                    lng=-122.3995,
+                    lat=35.1495,
+                    lng=-90.049,
                 ),
                 UserProfile(
                     id="u_tessa",
                     display_name="Tessa Lindqvist",
-                    bio="Functional HIIT & sled circuits at Apex, plus doubles pickleball.",
-                    home_area="SoMa",
+                    bio="Functional HIIT circuits at Life Time, plus doubles pickleball.",
+                    home_area="East Memphis",
                     location_sharing_enabled=True,
                     preferences=[
                         SportPreference(
@@ -418,7 +472,7 @@ class InMemoryStore:
                             format="hiit_circuit",
                             training_plan="hiit_core",
                             window="17:00-18:30",
-                            preferred_venue_id="gym_02",
+                            preferred_venue_id="gym_03",
                         ),
                         SportPreference(
                             sport="pickleball",
@@ -431,14 +485,14 @@ class InMemoryStore:
                     ],
                     email="tessa.private@example.com",
                     phone="+1-555-0106",
-                    lat=37.7762,
-                    lng=-122.3988,
+                    lat=35.1495,
+                    lng=-90.049,
                 ),
                 UserProfile(
                     id="u_liam",
                     display_name="Liam O'Connor",
                     bio="12-handicap walker; brisk 3h45m pace for 18 holes or twilight 9.",
-                    home_area="Lakeside",
+                    home_area="Midtown",
                     location_sharing_enabled=True,
                     preferences=[
                         SportPreference(
@@ -460,14 +514,14 @@ class InMemoryStore:
                     ],
                     email="liam.private@example.com",
                     phone="+1-555-0107",
-                    lat=37.7260,
-                    lng=-122.4920,
+                    lat=35.1495,
+                    lng=-90.049,
                 ),
                 UserProfile(
                     id="u_grace",
                     display_name="Grace Kim",
                     bio="Working on wedge distance control and relaxed 9-hole rounds.",
-                    home_area="North Hills",
+                    home_area="Bartlett",
                     location_sharing_enabled=True,
                     preferences=[
                         SportPreference(
@@ -489,14 +543,14 @@ class InMemoryStore:
                     ],
                     email="grace.private@example.com",
                     phone="+1-555-0108",
-                    lat=37.7945,
-                    lng=-122.4345,
+                    lat=35.1495,
+                    lng=-90.049,
                 ),
                 UserProfile(
                     id="u_noah",
                     display_name="Noah Alvarez",
                     bio="Scratch-aspiring golfer & tournament 4.0 pickleball player.",
-                    home_area="Lakeside",
+                    home_area="Midtown",
                     location_sharing_enabled=True,
                     preferences=[
                         SportPreference(
@@ -518,14 +572,14 @@ class InMemoryStore:
                     ],
                     email="noah.private@example.com",
                     phone="+1-555-0109",
-                    lat=37.7270,
-                    lng=-122.4910,
+                    lat=35.1495,
+                    lng=-90.049,
                 ),
                 UserProfile(
                     id="u_priya",
                     display_name="Priya Nair",
                     bio="DUPR 3.5 doubles player focused on kitchen resets and third-shot drops.",
-                    home_area="Waterfront",
+                    home_area="University District",
                     location_sharing_enabled=True,
                     preferences=[
                         SportPreference(
@@ -547,8 +601,8 @@ class InMemoryStore:
                     ],
                     email="priya.private@example.com",
                     phone="+1-555-0110",
-                    lat=37.7980,
-                    lng=-122.3970,
+                    lat=35.1495,
+                    lng=-90.049,
                 ),
             ]
             for u in seeded_users:
@@ -605,7 +659,7 @@ class InMemoryStore:
                     format="5v5",
                     training_plan="full_court_run",
                     venue_id="court_01",
-                    venue_name="Midtown Hardwood Pavilion",
+                    venue_name="R. Brad Martin Student Wellness Center",
                     window="18:00-20:00",
                     skill_min=3,
                     skill_max=4,
@@ -622,7 +676,7 @@ class InMemoryStore:
                     format="9-hole",
                     training_plan="twilight_nine",
                     venue_id="golf_02",
-                    venue_name="Memphis Municipal Golf Course",
+                    venue_name="Galloway Golf Course",
                     window="15:30-18:00",
                     skill_min=2,
                     skill_max=4,
@@ -639,7 +693,7 @@ class InMemoryStore:
                     format="doubles",
                     training_plan="kitchen_dinking_drills",
                     venue_id="pb_01",
-                    venue_name="Harborview Pickleball Club",
+                    venue_name="University of Memphis Sports Complex Pickleball Courts",
                     window="09:00-11:00",
                     skill_min=3,
                     skill_max=4,
@@ -656,7 +710,7 @@ class InMemoryStore:
                     format="hypertrophy_split",
                     training_plan="leg_day",
                     venue_id="gym_01",
-                    venue_name="University of Memphis Recreation & Fitness Center",
+                    venue_name="R. Brad Martin Student Wellness Center",
                     window="17:30-19:00",
                     skill_min=2,
                     skill_max=4,
@@ -671,6 +725,53 @@ class InMemoryStore:
                 self.sessions[s.id] = s
 
     # --- Venue & Occupancy Operations ---
+
+    @staticmethod
+    def _validate_venue_window(venue: Venue, day_of_week: str, window: str) -> None:
+        operating_window = venue.operating_hours.get(day_of_week)
+        if operating_window is None:
+            if not venue.operating_hours:
+                raise ValueError(f"Operating hours are not configured for {venue.name}")
+            raise ValueError(f"{venue.name} is closed on {day_of_week.title()}")
+
+        start, end, _ = parse_time_window(window=window)
+        open_start, open_end, _ = parse_time_window(window=operating_window)
+        if start < open_start or end > open_end:
+            raise ValueError(
+                f"{venue.name} is open {operating_window} on {day_of_week.title()}; "
+                f"availability {window} must fit within those hours"
+            )
+
+    def _validate_preferences(self, preferences: list[SportPreference]) -> None:
+        for preference in preferences:
+            if not preference.preferred_venue_id or not preference.window:
+                continue
+            venue = self.venues.get(preference.preferred_venue_id)
+            if venue is None:
+                raise KeyNotFoundError(
+                    f"Venue '{preference.preferred_venue_id}' not found"
+                )
+            if preference.sport not in venue.supported_sports:
+                raise ValueError(
+                    f"Venue '{venue.id}' does not support '{preference.sport}'"
+                )
+            self._validate_venue_window(
+                venue, preference.day_of_week, preference.window
+            )
+
+    def _validate_match_request(self, request: MatchRequest) -> None:
+        if not request.venue_id:
+            return
+        venue = self.venues.get(request.venue_id)
+        if venue is None:
+            raise KeyNotFoundError(f"Venue '{request.venue_id}' not found")
+        if request.sport not in venue.supported_sports:
+            raise ValueError(
+                f"Venue '{venue.id}' does not support '{request.sport}'"
+            )
+        self._validate_venue_window(
+            venue, request.day_of_week, request.window or ""
+        )
 
     def list_public_venues(self, sport: str | None = None, now: datetime | None = None) -> list[PublicVenue]:
         with self._lock:
@@ -689,6 +790,8 @@ class InMemoryStore:
                         area=venue.area,
                         capacity=venue.capacity,
                         amenities=venue.amenities,
+                        operating_hours=venue.operating_hours,
+                        hours_is_estimate=venue.hours_is_estimate,
                         active_count=occ.active_count,
                         utilization_pct=occ.utilization_pct,
                         status=occ.status,
@@ -799,6 +902,7 @@ class InMemoryStore:
 
     def create_user(self, payload: UserCreateRequest) -> PublicUserProfile:
         with self._lock:
+            self._validate_preferences(payload.preferences)
             uid = payload.id or f"u_{uuid.uuid4().hex[:8]}"
             profile = UserProfile(
                 id=uid,
@@ -821,6 +925,8 @@ class InMemoryStore:
             user = self.users.get(user_id)
             if user is None:
                 raise KeyNotFoundError(f"User '{user_id}' not found")
+            if payload.preferences is not None:
+                self._validate_preferences(payload.preferences)
             if payload.location_sharing_enabled is not None:
                 user.location_sharing_enabled = payload.location_sharing_enabled
             if payload.home_area is not None:
@@ -846,6 +952,7 @@ class InMemoryStore:
                     sport=pref.sport,
                     skill_level=pref.skill_level,
                     window=pref.window,
+                    day_of_week=pref.day_of_week,
                     venue_id=pref.preferred_venue_id,
                     format=pref.format,
                     training_plan=pref.training_plan,
@@ -856,6 +963,7 @@ class InMemoryStore:
 
     def find_matches(self, request: MatchRequest) -> list[MatchItem]:
         with self._lock:
+            self._validate_match_request(request)
             if request.candidates is not None:
                 return search_matches(request, request.candidates, venues_by_id=self.venues)
             candidates = [cand for cand, _ in self._build_store_candidates()]
@@ -871,6 +979,7 @@ class InMemoryStore:
 
     def discover_enriched_matches(self, request: MatchRequest) -> list[EnrichedMatchItem]:
         with self._lock:
+            self._validate_match_request(request)
             requester = self.users.get(request.requester_id) if request.requester_id else None
             network_set = set(requester.network_user_ids) if requester else set()
 
@@ -889,6 +998,7 @@ class InMemoryStore:
                     home_area=user.home_area,
                     skill_level=cand.skill_level,
                     window=cand.window or "",
+                    day_of_week=cand.day_of_week,
                     venue_name=venue_name,
                     distance_band=ev.distance_band,
                     format=cand.format,
@@ -918,6 +1028,11 @@ class InMemoryStore:
             venue = self.venues.get(payload.venue_id)
             if venue is None:
                 raise KeyNotFoundError(f"Venue '{payload.venue_id}' not found")
+            if payload.sport not in venue.supported_sports:
+                raise ValueError(
+                    f"Venue '{venue.id}' does not support '{payload.sport}'"
+                )
+            self._validate_venue_window(venue, payload.day_of_week, payload.window)
             host = self.users.get(payload.host_user_id)
             host_name = host.display_name if host else payload.host_user_id
             sid = f"ses_{uuid.uuid4().hex[:8]}"
@@ -930,6 +1045,7 @@ class InMemoryStore:
                 venue_id=venue.id,
                 venue_name=venue.name,
                 window=payload.window,
+                day_of_week=payload.day_of_week,
                 skill_min=payload.skill_min,
                 skill_max=payload.skill_max,
                 max_players=payload.max_players,

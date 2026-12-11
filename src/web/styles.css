@@ -911,6 +911,25 @@ textarea:focus {
   border: 1px solid var(--border-subtle);
 }
 
+.venue-hours {
+  margin-top: 0.65rem;
+  color: var(--ink-muted);
+  font-size: 0.76rem;
+}
+
+.venue-hours summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.venue-hours > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.2rem 0.6rem;
+  margin-top: 0.45rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .venue-footer {
   display: flex;
   align-items: center;

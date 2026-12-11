@@ -9,7 +9,7 @@ A privacy-first **Sports Buddy, Team Run & Live Venue Occupancy** full-stack web
    - Automatically expires check-ins after **90 minutes** (`CHECKIN_TTL_MINUTES = 90`) and supports instant manual checkout.
    - Classifies crowding into `QUIET` (`< 40%`), `MODERATE` (`40–75%`), and `PEAK` (`> 75%`).
 2. **Deterministic Multi-Factor Partner Matching (`0–100` Compatibility Score):**
-   - **Hard Filters:** Excludes self-matches, mismatched sports, and zero-overlap time windows.
+   - **Hard Filters:** Excludes self-matches, mismatched sports or weekdays, and zero-overlap time windows.
    - **Weighted Soft Factors:** Scores skill-tier proximity (`1–5`), overlapping minutes, venue / coarse distance band (`Same venue`, `< 2 km`, `2–5 km`), game format (`5v5`, `18-hole`, `doubles`), and same-day workout muscle splits (`leg_day`, `chest_triceps`, `back_biceps`, etc.).
 3. **Team Runs, Tee-Time Groups & Buddy Network:**
    - Host or join multi-player pickup basketball runs, golf foursomes, doubles pickleball rotations, and gym spotter pairs, and build a persistent Buddy Network.
@@ -19,6 +19,9 @@ A privacy-first **Sports Buddy, Team Run & Live Venue Occupancy** full-stack web
 5. **Local Persistence & Meetup Safety:**
    - The app stores user profile updates, buddy connections, and team-session changes in the local `sports_buddy.db` SQLite database.
    - Partner cards remind first-time buddies to meet at the facility's public check-in desk.
+6. **Memphis Venues & Facility Hours:**
+   - Includes University of Memphis recreation facilities, public golf courses and GolfNow search results, Planet Fitness clubs, Life Time Collierville, Crunch White Station, and nearby ATC Fitness gyms.
+   - Partner availability, saved preferences, and hosted sessions must fit the selected venue's hours for that weekday. Seasonal or typical schedules are marked as estimates in the app.
 
 ## Repository Structure
 
@@ -39,20 +42,20 @@ A privacy-first **Sports Buddy, Team Run & Live Venue Occupancy** full-stack web
 │   └── setup_vscode_env.ps1                     # Windows PowerShell VS Code .venv setup
 ├── src/
 │   ├── main.py                                  # FastAPI entrypoint + static Web UI mount
-│   ├── store.py                                 # Seeded thread-safe repository (8 venues, 11 athletes, 4 open team runs)
+│   ├── store.py                                 # Seeded thread-safe repository (36 Memphis-area venues, 11 athletes, 4 open team runs)
 │   ├── models/schemas.py                        # Typed Pydantic v2 models & validation guardrails
 │   ├── services/occupancy.py                    # 90-min TTL occupancy engine & status classifier
 │   ├── services/matcher.py                      # Deterministic 0-100 compatibility matcher
 │   ├── api/routes.py                            # REST API endpoints
 │   └── web/                                     # Vanilla HTML5, CSS3 & ES2022 interactive SPA
-└── tests/                                       # 123 automated tests (Unit, 20 Reqs, 70 Use Cases, Integration & Perf)
+└── tests/                                       # 129 automated tests (Unit, 20 Reqs, 70 Use Cases, Integration & Perf)
 ```
 
 ## Quickstart
 
-### 1. Run All 123 Automated Tests & Local CI
+### 1. Run All 129 Automated Tests & Local CI
 ```bash
-# Run full 123-test suite
+# Run full test suite
 python3 -m unittest discover -s tests -v
 
 # Or run the full 4-stage CI & Performance Benchmark pipeline

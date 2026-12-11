@@ -66,7 +66,7 @@ class TestInAppChatbotAndTrilingualAPI(unittest.TestCase):
         body_pb = res_pb.json()
         self.assertEqual(body_pb["intent"], "live_traffic")
         self.assertEqual(body_pb["language"], "en")
-        self.assertIn("Harborview Pickleball Club", body_pb["reply"])
+        self.assertIn("University of Memphis Sports Complex Pickleball Courts", body_pb["reply"])
         self.assertIn("Memphis Neighborhood Pickleball Courts", body_pb["reply"])
         # Verify zero GPS leakage in referenced_venues
         raw_dump = json.dumps(body_pb)
@@ -223,7 +223,7 @@ class TestBrowserTrilingualAndChatbotStress(unittest.TestCase):
                 page.fill("#chatbot-input", "How is live traffic at Harborview pickleball?")
                 page.click("#chatbot-send-btn")
                 page.wait_for_function(
-                    "document.getElementById('chatbot-messages').textContent.includes('Harborview Pickleball Club')"
+                    "document.getElementById('chatbot-messages').textContent.includes('University of Memphis Sports Complex Pickleball Courts')"
                 )
 
                 # Click the assistant's suggested navigation chip -> switches to Live Occupancy tab!

@@ -263,7 +263,9 @@ class TestCategory1AppFunctionality(unittest.TestCase):
     def test_UC_FUNC_10_filter_venues_includes_dedicated_and_multisport(self) -> None:
         workout_venues = self.client.get("/venues?sport=workout").json()
         venue_ids = {v["id"] for v in workout_venues}
-        self.assertEqual(venue_ids, {"gym_01", "gym_02"})
+        self.assertEqual(len(workout_venues), 22)
+        self.assertIn("gym_01", venue_ids)
+        self.assertIn("gym_22", venue_ids)
 
 
 # ============================================================================
@@ -537,12 +539,12 @@ class TestCategory3UserExperience(unittest.TestCase):
                 filtered_count = page.locator("#venues-grid .venue-card").count()
                 page.click("#btn-show-all-venues")
                 all_count = page.locator("#venues-grid .venue-card").count()
-                self.assertEqual(all_count, 8)
+                self.assertEqual(all_count, 36)
                 self.assertGreater(all_count, filtered_count)
             finally:
                 page.close()
         else:
-            self.assertEqual(len(self.client.get("/venues").json()), 8)
+            self.assertEqual(len(self.client.get("/venues").json()), 36)
 
     def test_UC_UX_10_connect_button_transitions_to_in_network_state(self) -> None:
         if LiveBrowserHarness.browser is not None:
