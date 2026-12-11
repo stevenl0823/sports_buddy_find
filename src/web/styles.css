@@ -154,6 +154,150 @@ body {
   color: var(--ink-muted);
 }
 
+.auth-screen {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+}
+
+.auth-card {
+  width: min(100%, 440px);
+  padding: clamp(1.5rem, 5vw, 2.5rem);
+  text-align: center;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+}
+
+.auth-brand-mark {
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  margin: 0 auto 0.8rem;
+  border-radius: 16px;
+  color: var(--ink-on-accent);
+  background: var(--accent-primary);
+  font-weight: 800;
+  letter-spacing: -0.05em;
+}
+
+.auth-eyebrow {
+  margin: 0;
+  color: var(--accent-primary);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.auth-card h2 {
+  margin: 0.35rem 0 0;
+  font-size: clamp(1.45rem, 4vw, 1.8rem);
+  line-height: 1.2;
+}
+
+.auth-description {
+  margin: 0.75rem 0 1.4rem;
+  color: var(--ink-secondary);
+  font-size: 0.92rem;
+}
+
+.google-sign-in-btn {
+  width: 100%;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.7rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: #fff;
+  color: #202124;
+  font: 600 0.92rem var(--font-sans);
+  cursor: pointer;
+  transition: background var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.google-sign-in-btn:not(:disabled):hover {
+  background: #f8faff;
+  box-shadow: var(--shadow-sm);
+}
+
+.google-sign-in-btn:disabled {
+  color: var(--ink-muted);
+  cursor: not-allowed;
+}
+
+.google-g {
+  font: 700 1.15rem Arial, sans-serif;
+  color: #4285f4;
+}
+
+.auth-status {
+  min-height: 1.3em;
+  margin: 0.7rem 0 0;
+  color: var(--ink-muted);
+  font-size: 0.78rem;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  margin: 0.7rem 0;
+  color: var(--ink-muted);
+  font-size: 0.76rem;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  flex: 1;
+  height: 1px;
+  background: var(--border-subtle);
+  content: "";
+}
+
+.auth-guest-btn {
+  width: 100%;
+  min-height: 44px;
+}
+
+.auth-privacy-note {
+  margin: 1rem 0 0;
+  color: var(--ink-muted);
+  font-size: 0.72rem;
+  line-height: 1.5;
+}
+
+.auth-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  font-size: 0.78rem;
+}
+
+.auth-identity span {
+  color: var(--ink-muted);
+}
+
+.auth-identity strong {
+  color: var(--ink-primary);
+}
+
+.auth-identity[hidden],
+.auth-screen[hidden],
+.app-shell[hidden] {
+  display: none;
+}
+
 /* --- Sport Mode Selector Strip --- */
 
 .sport-selector-bar {

@@ -11,7 +11,33 @@
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <div class="app-shell">
+  <section class="auth-screen" id="auth-screen" aria-labelledby="auth-heading">
+    <div class="auth-card">
+      <div class="auth-brand-mark" aria-hidden="true">R&amp;R</div>
+      <p class="auth-eyebrow">Rally &amp; Rep</p>
+      <h2 id="auth-heading">Welcome to your sports community</h2>
+      <p class="auth-description">
+        Sign in with Google to confirm your identity, or continue as a guest to explore the demo.
+      </p>
+      <button type="button" class="google-sign-in-btn" id="google-sign-in-btn" disabled>
+        <span class="google-g" aria-hidden="true">G</span>
+        <span>Continue with Google</span>
+      </button>
+      <p class="auth-status" id="auth-status" role="status" aria-live="polite">
+        Google sign-in needs Firebase configuration.
+      </p>
+      <div class="auth-divider"><span>or</span></div>
+      <button type="button" class="btn-secondary auth-guest-btn" id="continue-as-guest">
+        Continue as guest
+      </button>
+      <p class="auth-privacy-note">
+        Google handles authentication on its own sign-in page. Rally &amp; Rep never asks for or stores your Google password.
+        This hosted demo uses shared sample sports data; signing in currently confirms identity only and does not create a private sports profile.
+      </p>
+    </div>
+  </section>
+
+  <div class="app-shell" id="app-shell" hidden>
     <header class="site-header" id="site-header">
       <div class="brand-block">
         <h1>Rally &amp; Rep</h1>
@@ -21,6 +47,11 @@
       </div>
 
       <div class="header-right-controls">
+        <div class="auth-identity" id="auth-identity" hidden>
+          <span>Google account</span>
+          <strong id="auth-account-name"></strong>
+          <button type="button" class="btn-secondary" id="google-sign-out-btn">Sign out</button>
+        </div>
         <div class="lang-switcher" id="lang-switcher" role="group" aria-label="Language Selection">
           <button type="button" class="lang-btn is-active" id="lang-btn-en" data-lang="en">EN</button>
           <button type="button" class="lang-btn" id="lang-btn-zh" data-lang="zh">中文</button>
@@ -326,8 +357,10 @@
     </button>
   </aside>
 
+  <script src="/static/auth-config.js"></script>
   <script src="/static/i18n.js"></script>
   <script src="/static/standalone_engine.js"></script>
   <script src="/static/app.js"></script>
+  <script type="module" src="/static/auth.js"></script>
 </body>
 </html>

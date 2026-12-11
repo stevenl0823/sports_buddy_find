@@ -13,6 +13,7 @@ const state = {
   selectedSkill: 3,
   catalog: {},
   currentUser: null,
+  authGuestMode: false,
   venues: [],
   matches: [],
   sessions: [],
@@ -788,6 +789,27 @@ function switchTab(tabName) {
 
 function bindEvents() {
   document.getElementById("toast-close-btn").addEventListener("click", hideToast);
+
+  document.getElementById("continue-as-guest").addEventListener("click", () => {
+    state.authGuestMode = true;
+    document.getElementById("auth-screen").hidden = true;
+    document.getElementById("app-shell").hidden = false;
+  });
+
+  const applyAuthState = ({ accountName, signedIn }) => {
+    document.getElementById("auth-identity").hidden = !signedIn;
+    document.getElementById("auth-account-name").textContent = accountName;
+    if (signedIn) {
+      state.authGuestMode = false;
+      document.getElementById("auth-screen").hidden = true;
+      document.getElementById("app-shell").hidden = false;
+    } else if (!state.authGuestMode) {
+      document.getElementById("auth-screen").hidden = false;
+      document.getElementById("app-shell").hidden = true;
+    }
+  };
+  window.addEventListener("rally-auth-state", (event) => applyAuthState(event.detail));
+  if (window.RALLY_AUTH_STATE) applyAuthState(window.RALLY_AUTH_STATE);
 
   // Language switcher buttons (EN / 中文 / ES)
   document.getElementById("lang-switcher").addEventListener("click", (e) => {
