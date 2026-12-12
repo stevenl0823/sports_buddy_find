@@ -20,17 +20,19 @@ async function enableAccounts() {
   const auth = getAuth(initializeApp(config));
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
-  signInButton.disabled = false;
 
   signInButton.addEventListener("click", async () => {
     signInButton.disabled = true;
+    if (window.RALLY_AUTH_STATE) {
+      window.dispatchEvent(new Event("rally-auth-state"));
+      return;
+    }
     status.textContent = "Opening Google's secure sign-in…";
     try {
       await signInWithPopup(auth, provider);
     } catch (error) {
       status.textContent = error.code === "auth/popup-closed-by-user"
         ? "Sign-in was cancelled." : "Google sign-in failed. Try again or explore as a guest.";
-    } finally {
       signInButton.disabled = false;
     }
   });
@@ -49,6 +51,8 @@ async function enableAccounts() {
       accountName: user.displayName || "Google user",
       getToken: () => user.getIdToken(),
     } : null;
+    signInButton.disabled = Boolean(user);
+    if (!user) signInButton.querySelector("span:last-child").textContent = "Continue with Google";
     status.textContent = user ? "Loading your sports profile…" : "Sign in to use your personal profile.";
     window.dispatchEvent(new Event("rally-auth-state"));
   }, () => {

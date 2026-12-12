@@ -91,7 +91,7 @@ async function apiFetch(path, options = {}) {
         ? data.detail
         : JSON.stringify(data.detail)
       : `Request failed (${resp.status})`;
-    throw new Error(detail);
+    throw Object.assign(new Error(detail), { status: resp.status });
   }
   return data;
 }
@@ -250,13 +250,45 @@ async function bootstrap() {
   if (window.RALLY_AUTH_STATE) await openProfile(window.RALLY_AUTH_STATE);
 }
 
+// A sleeping Render service can take a minute to wake. Retry only this GET,
+// never a preference update, join, check-in or other user action.
+async function loadLiveProfile(identity) {
+  const status = document.getElementById("auth-status");
+  status.textContent = "Loading your profile… Starting the server can take about a minute.";
+  const deadline = Date.now() + 75000;
+  let delay = 1000;
+  while (account === identity) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    try {
+      const profile = await apiFetch("/me", { signal: AbortSignal.timeout(remaining) });
+      if (profile?.id) return profile; // A startup page can return HTML with HTTP 200.
+    } catch (err) {
+      if (err.name === "TimeoutError") break;
+      const offline = err instanceof TypeError || err.code === "auth/network-request-failed";
+      if (!offline && ![408, 502, 503, 504].includes(err.status)) throw err;
+    }
+    if (account !== identity) return;
+    if (Date.now() + delay >= deadline) break;
+    status.textContent = "Retrying your connection… The server can take about a minute to start.";
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    delay = Math.min(delay * 2, 16000);
+  }
+  throw new Error("The server is still unavailable.");
+}
+
 async function openProfile(identity) {
   const guestButton = document.getElementById("continue-as-guest");
-  guestButton.disabled = true;
+  const signInButton = document.getElementById("google-sign-in-btn");
+  signInButton.disabled = true;
+  guestButton.disabled = !identity;
   account = identity;
   state.authGuestMode = !identity;
   try {
-    state.currentUser = await apiFetch(identity ? "/me" : "/users/u_me");
+    const profile = identity ? await loadLiveProfile(identity) : await apiFetch("/users/u_me");
+    if (account !== identity) return; // The player chose the isolated demo while waiting.
+    guestButton.disabled = true;
+    state.currentUser = profile;
     currentUserId = state.currentUser.id;
     const [catalog, connections, sessions] = await Promise.all([
       apiFetch("/catalog/sports"),
@@ -279,6 +311,11 @@ async function openProfile(identity) {
     document.getElementById("app-shell").hidden = false;
     document.getElementById("chatbot-widget").hidden = false;
   } catch (err) {
+    if (account !== identity) return;
+    if (identity) {
+      signInButton.querySelector("span:last-child").textContent = "Retry loading profile";
+      signInButton.disabled = false;
+    }
     account = null;
     currentUserId = null;
     state.currentUser = null;

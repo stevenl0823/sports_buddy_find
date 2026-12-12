@@ -29,6 +29,7 @@ function notifyCurrent() {
 }
 export function onAuthStateChanged(auth, fn) { notify = fn; notifyCurrent(); }
 export async function signInWithPopup() {
+  if (sessionStorage.getItem('test-name')) throw new Error('Unexpected second popup');
   sessionStorage.setItem('test-name', 'alice');
   notifyCurrent();
 }
@@ -52,7 +53,7 @@ class TestHostedBrowser(unittest.TestCase):
             with self.assertRaises(ValueError):
                 build_pages(target, invalid)
 
-    def test_sign_in_save_reload_sign_out_and_guest_isolation(self):
+    def open_site(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         site = root / "site"
         build_pages(site, "https://api.example.org")
@@ -98,6 +99,59 @@ class TestHostedBrowser(unittest.TestCase):
         page.set_default_timeout(5000)
         page.route("https://**/*", intercept)
         page.goto(origin + "/")
+        return page, app
+
+    def test_waking_api_retries_only_the_initial_profile_read(self):
+        page, _ = self.open_site()
+        attempts = []
+
+        def wake_up(route):
+            attempts.append(route.request.method)
+            if len(attempts) == 1:
+                route.fulfill(status=503, body="Waking up")
+            else:
+                route.continue_()
+
+        page.route("**/me", wake_up)
+        page.click("#google-sign-in-btn")
+        expect(page.locator("#auth-status")).to_contain_text("minute")
+        expect(page.locator("#google-sign-in-btn")).to_be_disabled()
+        expect(page.locator("#user-display-name")).to_contain_text("Alice")
+        self.assertEqual(attempts, ["GET", "GET"])
+        writes = []
+
+        def unavailable(route):
+            writes.append(route.request.method)
+            route.fulfill(status=503, body="Unavailable")
+
+        page.route("**/preferences", unavailable)
+        page.click("#btn-find-matches")
+        expect(page.locator("#toast-banner.is-error")).to_be_visible()
+        self.assertEqual(writes, ["PATCH"])
+
+    def test_profile_retry_reuses_google_sign_in(self):
+        page, _ = self.open_site()
+        page.route("**/me", lambda route: route.fulfill(status=403, body="Unavailable"), times=1)
+        page.click("#google-sign-in-btn")
+        expect(page.locator("#google-sign-in-btn")).to_contain_text("Retry")
+        expect(page.locator("#auth-screen")).to_be_visible()
+        page.click("#google-sign-in-btn")
+        expect(page.locator("#user-display-name")).to_contain_text("Alice")
+
+    def test_guest_choice_cancels_profile_retry(self):
+        page, app = self.open_site()
+        page.clock.install()
+        page.route("**/me", lambda route: route.abort(), times=1)
+        page.click("#google-sign-in-btn")
+        expect(page.locator("#auth-status")).to_contain_text("Retrying")
+        page.click("#continue-as-guest")
+        expect(page.locator("#app-shell")).to_be_visible()
+        page.clock.fast_forward(2000)  # Advance past the pending retry.
+        expect(page.locator("#user-display-name")).to_have_text("Jordan Chen")
+        self.assertEqual(app.state.store.list_public_users(), [])
+
+    def test_sign_in_save_reload_sign_out_and_guest_isolation(self):
+        page, app = self.open_site()
         page.click("#google-sign-in-btn")
         expect(page.locator("#user-display-name")).to_contain_text("Alice")
         page.click("#skill-btn-4")
