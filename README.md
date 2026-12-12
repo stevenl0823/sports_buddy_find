@@ -17,7 +17,7 @@ A privacy-first **Sports Buddy, Team Run & Live Venue Occupancy** full-stack web
    - `location_sharing_enabled` defaults strictly to `False` (check-ins are blocked with `403 Forbidden` until opted in).
    - Raw GPS coordinates (`lat`/`lng`), `email`, `phone`, and historical check-in logs are **never** exposed in any API response.
 5. **Local Persistence & Meetup Safety:**
-   - The app stores user profile updates, buddy connections, and team-session changes in the local `sports_buddy.db` SQLite database.
+   - The local demo uses SQLite. Hosted profiles, buddy connections, active visits and team rosters use Neon PostgreSQL.
    - Partner cards remind first-time buddies to meet at the facility's public check-in desk.
 6. **Memphis Venues & Facility Hours:**
    - Includes University of Memphis recreation facilities, public golf courses and GolfNow search results, Planet Fitness clubs, Life Time Collierville, Crunch White Station, and nearby ATC Fitness gyms.
@@ -82,7 +82,7 @@ python3 -m uvicorn src.main:app --host 127.0.0.1 --port 8000
 
 The default local server and a standalone Pages build use sample players. The authenticated service verifies Firebase ID tokens and stores each player's preferences, visits, sessions and buddy network in a separate live database. Guests on the hosted site use an isolated browser demo.
 
-Follow the [account hosting guide](docs/ACCOUNT_HOSTING.md) for deployment, Firebase settings, the Pages API origin and the two-account acceptance check. The included Render configuration uses paid resources.
+Follow the [account hosting guide](docs/ACCOUNT_HOSTING.md) for deployment, Firebase settings, the Pages API origin and the two-account acceptance check. The Render blueprint uses a free web service with no persistent disk. Connect Neon Free using the private `DATABASE_URL` setting in Render. GitHub Actions runs PostgreSQL 16 tests against disposable databases.
 
 ## Core REST API Endpoints
 

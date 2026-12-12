@@ -27,7 +27,7 @@ jobs:
 
       - name: Prepare static web bundle (_site)
         env:
-          RALLY_API_ORIGIN: ${{ vars.RALLY_API_ORIGIN }}
+          RALLY_API_ORIGIN: ${{ vars.RALLY_API_ORIGIN || (github.repository == 'stevenl0823/sports_buddy_find' && 'https://rally-rep-memphis.onrender.com') || '' }}
         run: python3 scripts/build_pages.py
 
       - name: Configure GitHub Pages

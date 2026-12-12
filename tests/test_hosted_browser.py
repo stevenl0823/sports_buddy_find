@@ -14,7 +14,7 @@ import uvicorn
 from playwright.sync_api import expect, sync_playwright
 
 from scripts.build_pages import build_pages
-from src.main import create_app
+from src.main import create_app, guest_site
 from tests.test_account_api import PROJECT, verified_claims
 
 # The Firebase SDK and Google's token verification network are the two external
@@ -53,7 +53,7 @@ class TestHostedBrowser(unittest.TestCase):
             with self.assertRaises(ValueError):
                 build_pages(target, invalid)
 
-    def open_site(self):
+    def open_site(self, *, waiting=False):
         root = Path(self.enterContext(TemporaryDirectory()))
         site = root / "site"
         build_pages(site, "https://api.example.org")
@@ -66,7 +66,9 @@ class TestHostedBrowser(unittest.TestCase):
         self.addCleanup(site_server.shutdown)
         origin = f"http://127.0.0.1:{site_server.server_port}"
         self.enterContext(patch("src.api.auth.id_token.verify_firebase_token", side_effect=verified_claims))
-        app = create_app(project_id=PROJECT, database_path=root / "players.db", allowed_origin=origin)
+        app = guest_site(origin) if waiting else create_app(
+            project_id=PROJECT, database_path=root / "players.db", allowed_origin=origin
+        )
         sock = self.enterContext(socket.socket())
         sock.bind(("127.0.0.1", 0))
         url = f"http://127.0.0.1:{sock.getsockname()[1]}"
@@ -100,6 +102,14 @@ class TestHostedBrowser(unittest.TestCase):
         page.route("https://**/*", intercept)
         page.goto(origin + "/")
         return page, app
+
+    def test_pages_uses_only_the_guest_demo_until_neon_is_connected(self):
+        page, _ = self.open_site(waiting=True)
+        expect(page.locator("#auth-status")).to_contain_text("Guest mode is ready")
+        expect(page.locator("#google-sign-in-btn")).to_be_disabled()
+        page.click("#continue-as-guest")
+        expect(page.locator("#app-shell")).to_be_visible()
+        expect(page.locator("#user-display-name")).to_have_text("Jordan Chen")
 
     def test_waking_api_retries_only_the_initial_profile_read(self):
         page, _ = self.open_site()

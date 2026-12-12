@@ -12,6 +12,17 @@ async function enableAccounts() {
     status.textContent = "Google sign-in needs Firebase configuration.";
     return;
   }
+  if (window.RALLY_RUNTIME.apiOrigin) {
+    status.textContent = "Checking account availability… You can explore as a guest now.";
+    // Never send a player to Google if the API is still awaiting its private configuration.
+    const response = await fetch(window.RALLY_RUNTIME.apiOrigin + "/health", {
+      cache: "no-store", signal: AbortSignal.timeout(75000),
+    });
+    if (!response.ok || (await response.json()).status !== "ok") {
+      status.textContent = "Personal profiles are unavailable right now. Guest mode is ready.";
+      return;
+    }
+  }
   const [{ initializeApp }, { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut }] =
     await Promise.all([
       import("https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js"),
