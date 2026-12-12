@@ -1049,11 +1049,13 @@ class InMemoryStore:
 
     # --- Candidate Pool & Partner Matching ---
 
-    def _build_store_candidates(self) -> list[tuple[MatchCandidate, UserProfile]]:
-        pairs: list[tuple[MatchCandidate, UserProfile]] = []
+    def _build_store_candidates(self, request: MatchRequest) -> Iterator[tuple[MatchCandidate, UserProfile]]:
+        """Avoid constructing and validating models for unrelated sports and days."""
         for user in self.users.values():
+            if user.id == request.requester_id:
+                continue
             for pref in user.preferences:
-                if not pref.window:
+                if not pref.window or pref.sport != request.sport or pref.day_of_week != request.day_of_week:
                     continue
                 cand = MatchCandidate(
                     candidate_id=user.id,
@@ -1067,15 +1069,14 @@ class InMemoryStore:
                     training_plan=pref.training_plan,
                     home_area=user.home_area,
                 )
-                pairs.append((cand, user))
-        return pairs
+                yield cand, user
 
     def find_matches(self, request: MatchRequest) -> list[MatchItem]:
         with self._access():
             self._validate_match_request(request)
             if request.candidates is not None:
                 return search_matches(request, request.candidates, venues_by_id=self.venues)
-            candidates = [cand for cand, _ in self._build_store_candidates()]
+            candidates = (cand for cand, _ in self._build_store_candidates(request))
             # Deduplicate best match per user_id if a user has multiple preference entries for same sport
             raw_items = search_matches(request, candidates, venues_by_id=self.venues)
             seen: set[str] = set()
@@ -1093,7 +1094,7 @@ class InMemoryStore:
             network_set = set(requester.network_user_ids) if requester else set()
 
             best_by_user: dict[str, EnrichedMatchItem] = {}
-            for cand, user in self._build_store_candidates():
+            for cand, user in self._build_store_candidates(request):
                 ev = evaluate_candidate(request, cand, venues_by_id=self.venues)
                 if ev.excluded or ev.score <= 0:
                     continue

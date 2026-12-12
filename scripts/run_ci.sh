@@ -12,7 +12,9 @@ echo "==> [2/4] JavaScript tests"
 node --test tests/*.test.js
 
 echo "==> [3/4] Python unit, HTTP integration, Chromium and performance tests"
-python3 -m pytest -v
+# Keep load measurements out of the process retaining the full browser test suite.
+python3 -m pytest -v --ignore=tests/test_step3_integration_and_perf.py
+python3 -m pytest -v tests/test_step3_integration_and_perf.py
 
 echo "==> [4/4] Performance and high-concurrency stress benchmarks"
 python3 scripts/run_benchmarks.py
