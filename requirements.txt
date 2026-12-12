@@ -4,3 +4,4 @@ uvicorn>=0.29.0
 google-auth[requests]>=2.38,<3
 cachecontrol>=0.14,<1
 cryptography>=43
+psycopg[binary,pool]>=3.2,<4

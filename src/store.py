@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 import threading
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from src.database import PlayerDatabase
 from src.models.schemas import (
     SPORT_CATALOG,
     CheckInCreate,
@@ -67,60 +69,58 @@ class InMemoryStore:
         *,
         demo_data: bool = True,
         project_id: str | None = None,
+        database_url: str | None = None,
     ) -> None:
         self._lock = threading.RLock()
         self._demo_data = demo_data
-        self._database = sqlite3.connect(
-            str(database_path) if database_path is not None else ":memory:",
-            check_same_thread=False,
-        )
-        # Database files from the original, unauthenticated app contain demo data.
-        # Bind each new file to its mode and Firebase project before reading any rows.
-        legacy = self._database.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'"
-        ).fetchone()
+        if database_url is not None and (database_path is not None or demo_data or not project_id):
+            raise ValueError("PostgreSQL requires a Firebase project and a separate account database.")
+        self._revision: int | None = None
         scope = "demo" if demo_data else f"accounts:{project_id or ''}"
-        with self._database:
-            self._database.execute(
-                "CREATE TABLE IF NOT EXISTS app_scope (id INTEGER PRIMARY KEY, scope TEXT NOT NULL)"
-            )
-            self._database.execute(
-                "INSERT OR IGNORE INTO app_scope (id, scope) VALUES (1, ?)",
-                ("demo" if legacy else scope,),
-            )
-            stored_scope = self._database.execute("SELECT scope FROM app_scope WHERE id=1").fetchone()[0]
-        if stored_scope != scope:
-            self._database.close()
-            raise RuntimeError("This database belongs to a different app mode or Firebase project.")
-
-        self._database.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS users (
-                id TEXT PRIMARY KEY,
-                payload TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS team_sessions (
-                id TEXT PRIMARY KEY,
-                payload TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS active_checkins (
-                user_id TEXT PRIMARY KEY,
-                payload TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS buddy_connections (
-                user_id TEXT NOT NULL,
-                buddy_id TEXT NOT NULL,
-                PRIMARY KEY (user_id, buddy_id)
-            );
-            """
-        )
+        self._database = PlayerDatabase(database_path, database_url, scope)
         self.venues: dict[str, Venue] = {}
         self.users: dict[str, UserProfile] = {}
         self.checkins: dict[str, VenueCheckIn] = {}
         self.sessions: dict[str, TeamSession] = {}
         if seed:
             self.reset_to_seed()
-        self._restore_persisted_state()
+        with self._access():
+            if self._database.pool is None:
+                self._restore_persisted_state()
+
+    @contextmanager
+    def _access(self) -> Iterator[None]:
+        """Keep writes atomic and refresh indexes across overlapping Render deploys."""
+        with self._lock:
+            db = self._database
+            if db.pool is None:
+                with db.transaction():
+                    yield
+                return
+            # Rows can be shared by two processes during rollout. One lock per
+            # operation also serializes capacity checks, joins and consent changes.
+            committed = False
+            try:
+                with db.transaction():
+                    revision = db.execute(
+                        "SELECT revision FROM app_scope WHERE id=1 FOR UPDATE"
+                    ).fetchone()[0]
+                    if self._revision != revision:
+                        self.users.clear()
+                        self.sessions.clear()
+                        self.checkins.clear()
+                        self._restore_persisted_state()
+                    yield
+                    if db.changed:
+                        db.execute("UPDATE app_scope SET revision=revision+1 WHERE id=1")
+                        revision += 1
+                self._revision = revision
+                committed = True
+            finally:
+                if not committed:
+                    # A failed commit or aborted operation must never leave local
+                    # state visible as if it had reached the database.
+                    self._revision = None
 
     def _restore_persisted_state(self) -> None:
         """Restore users, sessions, connections and unexpired check-ins."""
@@ -146,18 +146,17 @@ class InMemoryStore:
                     user.network_user_ids.append(buddy_id)
 
     def _persist_user(self, user: UserProfile) -> None:
-        with self._database:
+        self._database.execute(
+            """
+            INSERT INTO users (id, payload) VALUES (?, ?)
+            ON CONFLICT(id) DO UPDATE SET payload = excluded.payload
+            """,
+            (user.id, user.model_dump_json()),
+        )
+        if not user.location_sharing_enabled:
             self._database.execute(
-                """
-                INSERT INTO users (id, payload) VALUES (?, ?)
-                ON CONFLICT(id) DO UPDATE SET payload = excluded.payload
-                """,
-                (user.id, user.model_dump_json()),
+                "DELETE FROM active_checkins WHERE user_id = ?", (user.id,)
             )
-            if not user.location_sharing_enabled:
-                self._database.execute(
-                    "DELETE FROM active_checkins WHERE user_id = ?", (user.id,)
-                )
         if not user.location_sharing_enabled:
             self._forget_checkins(user.id)
 
@@ -169,10 +168,9 @@ class InMemoryStore:
             """,
             (session.id, session.model_dump_json()),
         )
-        self._database.commit()
 
     def close(self) -> None:
-        """Close the backing SQLite connection."""
+        """Close the local database or the PostgreSQL pool."""
         with self._lock:
             self._database.close()
 
@@ -828,7 +826,7 @@ class InMemoryStore:
         )
 
     def list_public_venues(self, sport: str | None = None, now: datetime | None = None) -> list[PublicVenue]:
-        with self._lock:
+        with self._access():
             norm_sport = normalize_sport(sport) if sport else None
             self._prune_expired_checkins(now or datetime.now(UTC))
             results: list[PublicVenue] = []
@@ -855,7 +853,7 @@ class InMemoryStore:
             return results
 
     def get_venue_occupancy(self, venue_id: str, now: datetime | None = None) -> VenueOccupancyResponse:
-        with self._lock:
+        with self._access():
             venue = self.venues.get(venue_id)
             if venue is None:
                 raise KeyNotFoundError(f"Venue '{venue_id}' not found")
@@ -870,11 +868,10 @@ class InMemoryStore:
             if ensure_utc(record.checked_in_at) <= cutoff
         ]
         if expired:
-            with self._database:
-                self._database.executemany(
-                    "DELETE FROM active_checkins WHERE user_id = ?",
-                    ((record.user_id,) for record in expired),
-                )
+            self._database.executemany(
+                "DELETE FROM active_checkins WHERE user_id = ?",
+                ((record.user_id,) for record in expired),
+            )
             for record in expired:
                 del self.checkins[record.id]
 
@@ -899,7 +896,7 @@ class InMemoryStore:
     def get_active_checkin(
         self, user_id: str, now: datetime | None = None
     ) -> CheckInResponse | None:
-        with self._lock:
+        with self._access():
             user = self.users.get(user_id)
             if user is None:
                 raise KeyNotFoundError(f"User '{user_id}' not found")
@@ -912,7 +909,7 @@ class InMemoryStore:
             return None
 
     def create_checkin(self, payload: CheckInCreate, now: datetime | None = None) -> CheckInResponse:
-        with self._lock:
+        with self._access():
             ref_now = now or datetime.now(UTC)
             venue = self.venues.get(payload.venue_id)
             if venue is None:
@@ -958,12 +955,11 @@ class InMemoryStore:
                 checked_in_at=ref_now,
             )
             # One row per player. Moving venues replaces the previous location.
-            with self._database:
-                self._database.execute(
-                    """INSERT INTO active_checkins (user_id, payload) VALUES (?, ?)
-                       ON CONFLICT(user_id) DO UPDATE SET payload = excluded.payload""",
-                    (record.user_id, record.model_dump_json()),
-                )
+            self._database.execute(
+                """INSERT INTO active_checkins (user_id, payload) VALUES (?, ?)
+                   ON CONFLICT(user_id) DO UPDATE SET payload = excluded.payload""",
+                (record.user_id, record.model_dump_json()),
+            )
             self._forget_checkins(payload.user_id)
             self.checkins[checkin_id] = record
             return self._checkin_response(record)
@@ -975,17 +971,16 @@ class InMemoryStore:
         *,
         user_id: str | None = None,
     ) -> CheckInResponse:
-        with self._lock:
+        with self._access():
             ref_now = now or datetime.now(UTC)
             self._prune_expired_checkins(ref_now)
             record = self.checkins.get(checkin_id)
             if record is None or (user_id is not None and record.user_id != user_id):
                 raise KeyNotFoundError(f"Check-in '{checkin_id}' not found")
             if record.checked_out_at is None:
-                with self._database:
-                    self._database.execute(
-                        "DELETE FROM active_checkins WHERE user_id = ?", (record.user_id,)
-                    )
+                self._database.execute(
+                    "DELETE FROM active_checkins WHERE user_id = ?", (record.user_id,)
+                )
                 # Only keep an in-memory receipt until the original TTL for retrying DELETE.
                 record.checked_out_at = ref_now
             return self._checkin_response(record)
@@ -993,18 +988,18 @@ class InMemoryStore:
     # --- User & Preferences Operations ---
 
     def list_public_users(self) -> list[PublicUserProfile]:
-        with self._lock:
+        with self._access():
             return [PublicUserProfile.from_user(u) for u in self.users.values()]
 
     def get_public_user(self, user_id: str) -> PublicUserProfile:
-        with self._lock:
+        with self._access():
             user = self.users.get(user_id)
             if user is None:
                 raise KeyNotFoundError(f"User '{user_id}' not found")
             return PublicUserProfile.from_user(user)
 
     def create_user(self, payload: UserCreateRequest) -> PublicUserProfile:
-        with self._lock:
+        with self._access():
             uid = payload.id or f"u_{uuid.uuid4().hex[:8]}"
             if uid in self.users:
                 raise DuplicateUserError("A profile with this ID already exists")
@@ -1023,22 +1018,19 @@ class InMemoryStore:
             )
             # Registration must never upsert. The unique key also protects against
             # a second registration that committed after the in-memory check.
-            try:
-                with self._database:
-                    self._database.execute(
-                        "INSERT INTO users (id, payload) VALUES (?, ?)",
-                        (uid, profile.model_dump_json()),
-                    )
-                    # A new profile must never inherit an anonymous demo visit.
-                    self._database.execute("DELETE FROM active_checkins WHERE user_id = ?", (uid,))
-            except sqlite3.IntegrityError as exc:
-                raise DuplicateUserError("A profile with this ID already exists") from exc
+            result = self._database.execute(
+                "INSERT INTO users (id, payload) VALUES (?, ?) ON CONFLICT(id) DO NOTHING",
+                (uid, profile.model_dump_json()),
+            )
+            if not result.rowcount:
+                raise DuplicateUserError("A profile with this ID already exists")
+            self._database.execute("DELETE FROM active_checkins WHERE user_id = ?", (uid,))
             self._forget_checkins(uid)
             self.users[uid] = profile
             return PublicUserProfile.from_user(profile)
 
     def update_user_preferences(self, user_id: str, payload: UserPreferencesUpdate) -> PublicUserProfile:
-        with self._lock:
+        with self._access():
             user = self.users.get(user_id)
             if user is None:
                 raise KeyNotFoundError(f"User '{user_id}' not found")
@@ -1079,7 +1071,7 @@ class InMemoryStore:
         return pairs
 
     def find_matches(self, request: MatchRequest) -> list[MatchItem]:
-        with self._lock:
+        with self._access():
             self._validate_match_request(request)
             if request.candidates is not None:
                 return search_matches(request, request.candidates, venues_by_id=self.venues)
@@ -1095,7 +1087,7 @@ class InMemoryStore:
             return deduped
 
     def discover_enriched_matches(self, request: MatchRequest) -> list[EnrichedMatchItem]:
-        with self._lock:
+        with self._access():
             self._validate_match_request(request)
             requester = self.users.get(request.requester_id) if request.requester_id else None
             network_set = set(requester.network_user_ids) if requester else set()
@@ -1135,7 +1127,7 @@ class InMemoryStore:
     # --- Team Sessions & Buddy Network ---
 
     def list_sessions(self, sport: str | None = None) -> list[TeamSession]:
-        with self._lock:
+        with self._access():
             norm_sport = normalize_sport(sport) if sport else None
             items = [
                 s for s in self.sessions.values() if norm_sport is None or s.sport == norm_sport
@@ -1143,7 +1135,7 @@ class InMemoryStore:
             return items
 
     def create_session(self, payload: TeamSessionCreate) -> TeamSession:
-        with self._lock:
+        with self._access():
             venue = self.venues.get(payload.venue_id)
             if venue is None:
                 raise KeyNotFoundError(f"Venue '{payload.venue_id}' not found")
@@ -1181,7 +1173,7 @@ class InMemoryStore:
             return session
 
     def join_session(self, session_id: str, user_id: str) -> TeamSession:
-        with self._lock:
+        with self._access():
             session = self.sessions.get(session_id)
             if session is None:
                 raise KeyNotFoundError(f"Session '{session_id}' not found")
@@ -1197,7 +1189,7 @@ class InMemoryStore:
             return session
 
     def leave_session(self, session_id: str, user_id: str) -> TeamSession:
-        with self._lock:
+        with self._access():
             session = self.sessions.get(session_id)
             if session is None:
                 raise KeyNotFoundError(f"Session '{session_id}' not found")
@@ -1210,7 +1202,7 @@ class InMemoryStore:
             return session
 
     def connect_buddies(self, user_id: str, buddy_id: str) -> PublicUserProfile:
-        with self._lock:
+        with self._access():
             if user_id == buddy_id:
                 raise ValueError("Cannot add yourself as a buddy connection")
             user = self.users.get(user_id)
@@ -1227,16 +1219,15 @@ class InMemoryStore:
             self._persist_user(buddy)
             self._database.executemany(
                 """
-                INSERT OR IGNORE INTO buddy_connections (user_id, buddy_id)
-                VALUES (?, ?)
+                INSERT INTO buddy_connections (user_id, buddy_id)
+                VALUES (?, ?) ON CONFLICT DO NOTHING
                 """,
                 ((user_id, buddy_id), (buddy_id, user_id)),
             )
-            self._database.commit()
             return PublicUserProfile.from_user(user)
 
     def list_user_connections(self, user_id: str) -> list[PublicUserProfile]:
-        with self._lock:
+        with self._access():
             user = self.users.get(user_id)
             if user is None:
                 raise KeyNotFoundError(f"User '{user_id}' not found")
