@@ -1,74 +1,61 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
-import {
-  getAuth,
-  GoogleAuthProvider,
-  onAuthStateChanged,
-  signInWithPopup,
-  signOut,
-} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
-
 const config = window.RALLY_FIREBASE_CONFIG || {};
 const signInButton = document.getElementById("google-sign-in-btn");
 const signOutButton = document.getElementById("google-sign-out-btn");
 const status = document.getElementById("auth-status");
 
-function publishAuthState(user) {
-  const accountName = user?.displayName || "Google user";
-  window.RALLY_AUTH_STATE = { accountName, signedIn: Boolean(user) };
-  window.dispatchEvent(
-    new CustomEvent("rally-auth-state", {
-      detail: window.RALLY_AUTH_STATE,
-    })
-  );
-  status.textContent = user
-    ? `Signed in as ${accountName}. The hosted demo still uses shared sample sports data.`
-    : "You are signed out.";
-}
-
-if (
-  !["apiKey", "authDomain", "projectId", "appId"].every(
-    (key) => config[key] && !config[key].startsWith("YOUR_")
-  )
-) {
-  status.textContent =
-    "Google sign-in is not configured. Add your Firebase web app settings to src/web/auth-config.js, or continue as a guest.";
-} else {
-  try {
-    const auth = getAuth(initializeApp(config));
-    const provider = new GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: "select_account" });
-    signInButton.disabled = false;
-
-    signInButton.addEventListener("click", async () => {
-      signInButton.disabled = true;
-      status.textContent = "Opening Google's secure sign-in...";
-      try {
-        await signInWithPopup(auth, provider);
-      } catch (error) {
-        status.textContent =
-          error.code === "auth/popup-closed-by-user"
-            ? "Sign-in was cancelled."
-            : `Google sign-in failed: ${error.message}`;
-      } finally {
-        signInButton.disabled = false;
-      }
-    });
-
-    signOutButton.addEventListener("click", async () => {
-      signOutButton.disabled = true;
-      try {
-        await signOut(auth);
-      } catch (error) {
-        status.textContent = `Sign-out failed: ${error.message}`;
-      } finally {
-        signOutButton.disabled = false;
-      }
-    });
-
-    onAuthStateChanged(auth, publishAuthState, (error) => {
-      status.textContent = `Could not read sign-in status: ${error.message}`;
-    });
-  } catch (error) {
-    status.textContent = `Firebase setup error: ${error.message}`;
+async function enableAccounts() {
+  if (window.RALLY_RUNTIME?.mode !== "live") {
+    status.textContent = "This demo uses sample data. Choose guest mode to explore.";
+    return;
   }
+  if (!["apiKey", "authDomain", "projectId", "appId"].every((key) => config[key])) {
+    status.textContent = "Google sign-in needs Firebase configuration.";
+    return;
+  }
+  const [{ initializeApp }, { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut }] =
+    await Promise.all([
+      import("https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js"),
+      import("https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js"),
+    ]);
+  const auth = getAuth(initializeApp(config));
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+  signInButton.disabled = false;
+
+  signInButton.addEventListener("click", async () => {
+    signInButton.disabled = true;
+    status.textContent = "Opening Google's secure sign-in…";
+    try {
+      await signInWithPopup(auth, provider);
+    } catch (error) {
+      status.textContent = error.code === "auth/popup-closed-by-user"
+        ? "Sign-in was cancelled." : "Google sign-in failed. Try again or explore as a guest.";
+    } finally {
+      signInButton.disabled = false;
+    }
+  });
+
+  signOutButton.addEventListener("click", async () => {
+    try {
+      await signOut(auth);
+    } catch {
+      document.getElementById("auth-account-name").textContent = "Sign-out failed. Please retry.";
+    }
+  });
+
+  onAuthStateChanged(auth, (user) => {
+    // Keep the SDK's rotating ID token out of storage and out of the DOM.
+    window.RALLY_AUTH_STATE = user ? {
+      accountName: user.displayName || "Google user",
+      getToken: () => user.getIdToken(),
+    } : null;
+    status.textContent = user ? "Loading your sports profile…" : "Sign in to use your personal profile.";
+    window.dispatchEvent(new Event("rally-auth-state"));
+  }, () => {
+    status.textContent = "Account verification is unavailable. Please try again.";
+  });
 }
+
+enableAccounts().catch(() => {
+  status.textContent = "Google sign-in is unavailable. You can still explore as a guest.";
+});

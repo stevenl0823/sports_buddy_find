@@ -3,7 +3,9 @@
    Supports 3 Languages (EN / 中文 / ES) + Grounded In-App Assistant Chatbot
    ========================================================================== */
 
-const CURRENT_USER_ID = "u_me";
+const runtime = window.RALLY_RUNTIME || { mode: "static", apiOrigin: "" };
+let currentUserId = null;
+let account = null;
 const DAY_KEYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 
 const state = {
@@ -19,7 +21,7 @@ const state = {
   matches: [],
   sessions: [],
   connections: [],
-  activeCheckin: null, // { id, venue_id }
+  activeCheckin: null, // Only the current visit, never a history.
   chatOpen: false,
   chatHistory: [], // [{ role: 'bot' | 'user', text: string, actions?: [] }]
 };
@@ -72,13 +74,16 @@ function hideToast() {
 }
 
 async function apiFetch(path, options = {}) {
-  const isStaticHost =
-    window.location.hostname.endsWith(".github.io") || window.location.protocol === "file:";
-  if (isStaticHost && window.RallyStandaloneEngine) {
+  if (state.authGuestMode && runtime.mode !== "demo") {
     return window.RallyStandaloneEngine.handleRequest(path, options);
   }
   const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
-  const resp = await fetch(path, { ...options, headers });
+  if (account) {
+    headers.Authorization = `Bearer ${await account.getToken()}`;
+  } else if (!state.authGuestMode) {
+    throw new Error("Sign in or choose guest mode.");
+  }
+  const resp = await fetch(runtime.apiOrigin + path, { ...options, headers, cache: "no-store" });
   const data = await resp.json().catch(() => null);
   if (!resp.ok) {
     const detail = data?.detail
@@ -225,6 +230,10 @@ function refreshDynamicDropdownLabels() {
     ...meta.training_plans.map((p) => `<option value="${p}">${formatSlug(p)}</option>`),
   ].join("");
   planSelect.value = prevPlan;
+  const hostFormat = document.getElementById("host-format");
+  for (const option of hostFormat.options) {
+    option.textContent = option.value === "open" ? dict.anyFormat : formatSlug(option.value);
+  }
   updateHoursHint("input");
   updateHoursHint("host");
 }
@@ -238,30 +247,47 @@ async function bootstrap() {
   renderChatMessages();
   renderChatSuggestions(t().chatQuickPrompts);
 
+  if (window.RALLY_AUTH_STATE) await openProfile(window.RALLY_AUTH_STATE);
+}
+
+async function openProfile(identity) {
+  const guestButton = document.getElementById("continue-as-guest");
+  guestButton.disabled = true;
+  account = identity;
+  state.authGuestMode = !identity;
   try {
-    const [catalogRes, userRes, venuesRes, connectionsRes, sessionsRes] = await Promise.all([
+    state.currentUser = await apiFetch(identity ? "/me" : "/users/u_me");
+    currentUserId = state.currentUser.id;
+    const [catalog, connections, sessions] = await Promise.all([
       apiFetch("/catalog/sports"),
-      apiFetch(`/users/${CURRENT_USER_ID}`),
-      apiFetch("/venues"),
-      apiFetch(`/users/${CURRENT_USER_ID}/connections`),
+      apiFetch(`/users/${currentUserId}/connections`),
       apiFetch("/sessions"),
+      refreshOccupancy(),
     ]);
-
-    state.catalog = catalogRes.sports || {};
-    state.currentUser = userRes;
-    state.venues = venuesRes;
-    state.connections = connectionsRes;
-    state.sessions = sessionsRes;
-
+    state.catalog = catalog.sports || {};
+    state.connections = connections;
+    state.sessions = sessions;
     renderUserHeader();
     renderConsentToggle();
     syncFormWithSport(state.activeSport);
-    renderVenues();
     renderSessions();
     renderNetwork();
     await runMatchSearch(false);
+    document.getElementById("auth-identity").hidden = !identity;
+    document.getElementById("auth-account-name").textContent = identity?.accountName || "";
+    document.getElementById("auth-screen").hidden = true;
+    document.getElementById("app-shell").hidden = false;
+    document.getElementById("chatbot-widget").hidden = false;
   } catch (err) {
-    showToast(`Failed to initialize app: ${err.message}`, "error");
+    account = null;
+    currentUserId = null;
+    state.currentUser = null;
+    state.authGuestMode = false;
+    setActiveCheckin(null);
+    document.getElementById("auth-status").textContent =
+      `Unable to load your profile. ${err.message} Try again or continue as a guest.`;
+  } finally {
+    guestButton.disabled = false;
   }
 }
 
@@ -297,13 +323,20 @@ function setSkillSelection(tier) {
     t().skillDescriptions[state.selectedSkill] || "";
 }
 
-function populateHostVenueOptions(sport) {
+function syncHostSport(sport) {
+  const meta = state.catalog[sport];
+  document.getElementById("host-sport").value = sport;
+  document.getElementById("host-max-players").value = meta?.default_team_size ?? 4;
+  document.getElementById("host-format").replaceChildren(
+    ...(meta?.formats ?? []).map((format) => new Option(formatSlug(format), format)),
+    new Option(t().anyFormat, "open")
+  );
   const hostVenueSelect = document.getElementById("host-venue");
   const matching = state.venues.filter((v) => v.supported_sports.includes(sport));
-  const pool = matching.length ? matching : state.venues;
-  hostVenueSelect.innerHTML = pool
-    .map((v) => `<option value="${v.id}">${v.name} (${v.area})</option>`)
-    .join("");
+  hostVenueSelect.replaceChildren(
+    ...matching.map((v) => new Option(`${v.name} (${v.area})`, v.id))
+  );
+  document.getElementById("btn-submit-host-session").disabled = !matching.length;
   updateHoursHint("host");
 }
 
@@ -355,6 +388,22 @@ function isWithinVenueHours(venueId, day, startTime, endTime) {
   return true;
 }
 
+function readSchedule(formName) {
+  const isHost = formName === "host";
+  const venueId = document.getElementById(isHost ? "host-venue" : "input-venue").value || null;
+  const dayOfWeek = document.getElementById(isHost ? "host-day-of-week" : "input-day-of-week").value;
+  const start = document.getElementById(isHost ? "host-start" : "input-start-time").value;
+  const until = document.getElementById(isHost ? "host-end" : "input-end-time").value;
+  // HTML time fields use 00:00 for midnight. The API uses 24:00 at the end of a day.
+  const end = until === "00:00" ? "24:00" : until;
+  if (!start || !end || start >= end) {
+    showToast(t().toastInvalidWindow, "error");
+    return null;
+  }
+  if (!isWithinVenueHours(venueId, dayOfWeek, start, end)) return null;
+  return { venueId, dayOfWeek, windowStr: `${start}-${end}` };
+}
+
 function syncFormWithSport(sport) {
   state.activeSport = sport;
   const dict = t();
@@ -388,19 +437,16 @@ function syncFormWithSport(sport) {
     ...meta.training_plans.map((p) => `<option value="${p}">${formatSlug(p)}</option>`),
   ].join("");
 
+  const startInput = document.getElementById("input-start-time");
+  const endInput = document.getElementById("input-end-time");
+  const [start, end] = savedPref?.window?.split("-") ?? [];
+  startInput.value = start || startInput.defaultValue;
+  endInput.value = end === "24:00" ? "00:00" : end || endInput.defaultValue;
+
   if (savedPref) {
     setSkillSelection(savedPref.skill_level);
     document.getElementById("input-day-of-week").value = savedPref.day_of_week || "monday";
-    if (savedPref.window && savedPref.window.includes("-")) {
-      const [s, e] = savedPref.window.split("-");
-      document.getElementById("input-start-time").value = s;
-      document.getElementById("input-end-time").value = e;
-    }
-    if (savedPref.preferred_venue_id) {
-      venueSelect.value = savedPref.preferred_venue_id;
-    } else if (sportVenues[0]) {
-      venueSelect.value = sportVenues[0].id;
-    }
+    venueSelect.value = savedPref.preferred_venue_id ?? "";
     if (savedPref.format) formatSelect.value = savedPref.format;
     if (savedPref.training_plan) planSelect.value = savedPref.training_plan;
   } else {
@@ -411,13 +457,9 @@ function syncFormWithSport(sport) {
     if (meta.training_plans[0]) planSelect.value = meta.training_plans[0];
   }
 
-  document.getElementById("host-sport").value = sport;
-  document.getElementById("host-format").value = meta.formats[0] || "open";
-  document.getElementById("host-max-players").value = meta.default_team_size || 4;
-  populateHostVenueOptions(sport);
   document.getElementById("host-day-of-week").value = "monday";
+  syncHostSport(sport);
   updateHoursHint("input");
-  updateHoursHint("host");
 }
 
 function renderMatches() {
@@ -445,30 +487,30 @@ function renderMatches() {
   listEl.innerHTML = state.matches
     .map((m) => {
       const venueInfo = m.venue_name ? `${m.venue_name}` : m.home_area;
-      const planBadge = m.training_plan ? ` · ${dict.planWord}: ${formatSlug(m.training_plan)}` : "";
-      const formatBadge = m.format ? ` · ${formatSlug(m.format)}` : "";
+      const planBadge = m.training_plan ? ` · ${dict.planWord}: ${escapeHtml(formatSlug(m.training_plan))}` : "";
+      const formatBadge = m.format ? ` · ${escapeHtml(formatSlug(m.format))}` : "";
       const reasonsHtml = m.match_reasons
-        .map((r) => `<span class="reason-tag">${window.RallyI18n.translateReason(r, state.lang)}</span>`)
+        .map((r) => `<span class="reason-tag">${escapeHtml(window.RallyI18n.translateReason(r, state.lang))}</span>`)
         .join("");
       const distLabel = window.RallyI18n.translateDistanceBand(m.distance_band, state.lang);
 
       const actionBtn = m.in_network
         ? `<button type="button" class="btn-secondary is-connected" disabled>${dict.inNetwork}</button>`
-        : `<button type="button" class="btn-secondary js-connect-btn" data-buddy-id="${m.candidate_id}" data-buddy-name="${m.display_name}">${dict.connectBuddy}</button>`;
+        : `<button type="button" class="btn-secondary js-connect-btn" data-buddy-id="${escapeHtml(m.candidate_id)}" data-buddy-name="${escapeHtml(m.display_name)}">${dict.connectBuddy}</button>`;
 
       return `
-        <article class="match-card" id="match-card-${m.candidate_id}">
+        <article class="match-card" id="match-card-${escapeHtml(m.candidate_id)}">
           <div class="score-dial" aria-label="Compatibility score ${m.score} out of 100">
             <strong>${m.score}</strong>
             <span>${dict.matchDialLabel}</span>
           </div>
           <div class="match-body">
             <h3>
-              ${m.display_name}
+              ${escapeHtml(m.display_name)}
               <span class="distance-badge">${distLabel}</span>
             </h3>
             <p class="match-subline">
-              ${dict.tierWord} ${m.skill_level} · ${dict.days[m.day_of_week] || dict.days.monday} · ${dict.windowWord} ${m.window} (${dict.overlapShort(m.overlap_minutes)}) · ${venueInfo}${formatBadge}${planBadge}
+              ${dict.tierWord} ${m.skill_level} · ${dict.days[m.day_of_week] || dict.days.monday} · ${dict.windowWord} ${escapeHtml(m.window)} (${dict.overlapShort(m.overlap_minutes)}) · ${escapeHtml(venueInfo)}${formatBadge}${planBadge}
             </p>
             <div class="reason-tags">${reasonsHtml}</div>
             <p class="match-safety-note" role="note">
@@ -564,7 +606,7 @@ function renderSessions() {
     .map((s) => {
       const filled = s.participant_ids.length;
       const openSpots = Math.max(0, s.max_players - filled);
-      const joined = s.participant_ids.includes(CURRENT_USER_ID);
+      const joined = s.participant_ids.includes(currentUserId);
 
       let ctaBtn = "";
       if (joined) {
@@ -579,18 +621,18 @@ function renderSessions() {
         <article class="session-card" id="session-card-${s.id}">
           <div class="session-card-head">
             <div>
-              <h3>${s.title}</h3>
+              <h3>${escapeHtml(s.title)}</h3>
               <div class="session-meta">
-                ${sportDisplayName(s.sport)} (${formatSlug(s.format)}) · ${s.venue_name} · ${dict.days[s.day_of_week] || dict.days.monday} · ${s.window} · ${dict.tierWord} ${s.skill_min}–${s.skill_max}
+                ${sportDisplayName(s.sport)} (${escapeHtml(formatSlug(s.format))}) · ${s.venue_name} · ${dict.days[s.day_of_week] || dict.days.monday} · ${escapeHtml(s.window)} · ${dict.tierWord} ${s.skill_min}–${s.skill_max}
               </div>
             </div>
             <span class="spots-pill ${openSpots === 0 ? "is-full" : ""}">
               ${dict.playersOpenPill(filled, s.max_players, openSpots)}
             </span>
           </div>
-          ${s.notes ? `<p class="session-notes">${s.notes}</p>` : ""}
+          ${s.notes ? `<p class="session-notes">${escapeHtml(s.notes)}</p>` : ""}
           <div class="session-roster">
-            <span class="roster-names">${dict.rosterPrefix}: ${s.participant_names.join(", ")}</span>
+            <span class="roster-names">${dict.rosterPrefix}: ${escapeHtml(s.participant_names.join(", "))}</span>
             ${ctaBtn}
           </div>
         </article>
@@ -613,11 +655,11 @@ function renderNetwork() {
       return `
         <div class="buddy-row">
           <div class="avatar-circle" style="width: 34px; height: 34px; font-size: 0.8rem;">
-            ${initialsFromName(u.display_name)}
+            ${escapeHtml(initialsFromName(u.display_name))}
           </div>
           <div class="buddy-row-info">
-            <strong>${u.display_name}</strong>
-            <span>${u.home_area} · ${sportsList}</span>
+            <strong>${escapeHtml(u.display_name)}</strong>
+            <span>${escapeHtml([u.home_area, sportsList].filter(Boolean).join(" · "))}</span>
           </div>
         </div>
       `;
@@ -641,7 +683,7 @@ function toggleChatPanel(forceState) {
 function escapeHtml(raw) {
   const div = document.createElement("div");
   div.textContent = raw;
-  return div.innerHTML;
+  return div.innerHTML.replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
 
 function renderChatMessages() {
@@ -692,7 +734,7 @@ async function sendChatMessage(messageText) {
       body: JSON.stringify({
         message: trimmed,
         language: state.lang,
-        user_id: CURRENT_USER_ID,
+        user_id: currentUserId,
         active_sport: state.activeSport,
       }),
     });
@@ -720,20 +762,11 @@ async function sendChatMessage(messageText) {
 
 async function runMatchSearch(savePreference = true) {
   const sport = document.getElementById("input-sport").value;
-  const startTime = document.getElementById("input-start-time").value;
-  const endTime = document.getElementById("input-end-time").value;
-  const venueId = document.getElementById("input-venue").value || null;
-  const dayOfWeek = document.getElementById("input-day-of-week").value;
+  const schedule = readSchedule("input");
+  if (!schedule) return;
+  const { venueId, dayOfWeek, windowStr } = schedule;
   const format = document.getElementById("input-format").value || null;
   const trainingPlan = document.getElementById("input-training-plan").value || null;
-
-  if (startTime >= endTime) {
-    showToast(t().toastInvalidWindow, "error");
-    return;
-  }
-  if (!isWithinVenueHours(venueId, dayOfWeek, startTime, endTime)) return;
-
-  const windowStr = `${startTime}-${endTime}`;
 
   try {
     if (savePreference && state.currentUser) {
@@ -748,7 +781,7 @@ async function runMatchSearch(savePreference = true) {
         preferred_venue_id: venueId,
       });
 
-      state.currentUser = await apiFetch(`/users/${CURRENT_USER_ID}/preferences`, {
+      state.currentUser = await apiFetch(`/users/${currentUserId}/preferences`, {
         method: "PATCH",
         body: JSON.stringify({ preferences: updatedPrefs }),
       });
@@ -757,7 +790,7 @@ async function runMatchSearch(savePreference = true) {
     state.matches = await apiFetch("/matches/discover", {
       method: "POST",
       body: JSON.stringify({
-        requester_id: CURRENT_USER_ID,
+        requester_id: currentUserId,
         sport,
         skill_level: state.selectedSkill,
         window: windowStr,
@@ -777,13 +810,54 @@ async function runMatchSearch(savePreference = true) {
   }
 }
 
+let occupancyGeneration = 0;
+let expiryTimer;
+
+function setActiveCheckin(visit) {
+  clearTimeout(expiryTimer);
+  state.activeCheckin = visit;
+  if (!visit) return;
+  const remaining = Date.parse(visit.expires_at) - Date.now();
+  if (!Number.isFinite(remaining) || remaining <= 0) {
+    state.activeCheckin = null;
+    return;
+  }
+  expiryTimer = setTimeout(() => {
+    state.activeCheckin = null;
+    renderVenues();
+    refreshVisibleOccupancy();
+  }, remaining);
+}
+
+async function refreshOccupancy() {
+  const generation = ++occupancyGeneration;
+  const [venues, visit] = await Promise.all([
+    apiFetch("/venues"),
+    apiFetch(`/users/${currentUserId}/active-checkin`),
+  ]);
+  // Discard stale reads if a newer check-in or checkout finished first.
+  if (generation !== occupancyGeneration) return;
+  state.venues = venues;
+  setActiveCheckin(visit);
+  renderVenues();
+}
+
+function refreshVisibleOccupancy() {
+  if (!state.currentUser || document.hidden) return;
+  refreshOccupancy().catch((err) => showToast(err.message, "error"));
+}
+
 async function handleToggleConsent(enabled) {
   try {
-    state.currentUser = await apiFetch(`/users/${CURRENT_USER_ID}/preferences`, {
+    state.currentUser = await apiFetch(`/users/${currentUserId}/preferences`, {
       method: "PATCH",
       body: JSON.stringify({ location_sharing_enabled: enabled }),
     });
     renderConsentToggle();
+    if (!enabled) {
+      setActiveCheckin(null);
+      await refreshOccupancy();
+    }
     showToast(enabled ? t().toastConsentOn : t().toastConsentOff, "success");
   } catch (err) {
     showToast(err.message, "error");
@@ -802,13 +876,12 @@ async function handleCheckIn(venueId) {
       method: "POST",
       body: JSON.stringify({
         venue_id: venueId,
-        user_id: CURRENT_USER_ID,
+        user_id: currentUserId,
         sport: checkinSport,
       }),
     });
-    state.activeCheckin = { id: res.id, venue_id: res.venue_id };
-    state.venues = await apiFetch("/venues");
-    renderVenues();
+    setActiveCheckin(res);
+    await refreshOccupancy();
     showToast(t().toastCheckedIn, "success");
   } catch (err) {
     showToast(err.message, "error");
@@ -818,9 +891,8 @@ async function handleCheckIn(venueId) {
 async function handleCheckOut(checkinId) {
   try {
     await apiFetch(`/checkins/${checkinId}`, { method: "DELETE" });
-    state.activeCheckin = null;
-    state.venues = await apiFetch("/venues");
-    renderVenues();
+    setActiveCheckin(null);
+    await refreshOccupancy();
     showToast(t().toastCheckedOut, "success");
   } catch (err) {
     showToast(err.message, "error");
@@ -831,9 +903,9 @@ async function handleConnectBuddy(buddyId, buddyName) {
   try {
     await apiFetch("/connections", {
       method: "POST",
-      body: JSON.stringify({ user_id: CURRENT_USER_ID, buddy_id: buddyId }),
+      body: JSON.stringify({ user_id: currentUserId, buddy_id: buddyId }),
     });
-    state.connections = await apiFetch(`/users/${CURRENT_USER_ID}/connections`);
+    state.connections = await apiFetch(`/users/${currentUserId}/connections`);
     state.matches = state.matches.map((m) =>
       m.candidate_id === buddyId ? { ...m, in_network: true } : m
     );
@@ -850,6 +922,7 @@ async function handleConnectBuddy(buddyId, buddyName) {
 
 function switchTab(tabName) {
   state.activeTab = tabName;
+  if (tabName === "occupancy") refreshVisibleOccupancy();
   document.querySelectorAll(".tab-btn").forEach((btn) => {
     const active = btn.dataset.tab === tabName;
     btn.classList.toggle("is-active", active);
@@ -861,28 +934,24 @@ function switchTab(tabName) {
 }
 
 function bindEvents() {
+  document.addEventListener("visibilitychange", refreshVisibleOccupancy);
+  setInterval(() => {
+    if (state.activeTab === "occupancy") refreshVisibleOccupancy();
+  }, 30000);
   document.getElementById("toast-close-btn").addEventListener("click", hideToast);
 
-  document.getElementById("continue-as-guest").addEventListener("click", () => {
-    state.authGuestMode = true;
-    document.getElementById("auth-screen").hidden = true;
-    document.getElementById("app-shell").hidden = false;
-  });
-
-  const applyAuthState = ({ accountName, signedIn }) => {
-    document.getElementById("auth-identity").hidden = !signedIn;
-    document.getElementById("auth-account-name").textContent = accountName;
-    if (signedIn) {
-      state.authGuestMode = false;
-      document.getElementById("auth-screen").hidden = true;
-      document.getElementById("app-shell").hidden = false;
-    } else if (!state.authGuestMode) {
-      document.getElementById("auth-screen").hidden = false;
+  document.getElementById("continue-as-guest").addEventListener("click", () => openProfile(null));
+  window.addEventListener("rally-auth-state", () => {
+    if (state.authGuestMode) return;
+    if (account && window.RALLY_AUTH_STATE !== account) {
+      // Destroy the previous profile's DOM, pending requests and timers on sign-out or account switch.
       document.getElementById("app-shell").hidden = true;
+      document.getElementById("chatbot-widget").hidden = true;
+      window.location.reload();
+    } else if (!account && window.RALLY_AUTH_STATE) {
+      openProfile(window.RALLY_AUTH_STATE);
     }
-  };
-  window.addEventListener("rally-auth-state", (event) => applyAuthState(event.detail));
-  if (window.RALLY_AUTH_STATE) applyAuthState(window.RALLY_AUTH_STATE);
+  });
 
   // Language switcher buttons (EN / 中文 / ES)
   document.getElementById("lang-switcher").addEventListener("click", (e) => {
@@ -968,7 +1037,7 @@ function bindEvents() {
     hostForm.hidden = true;
   });
   document.getElementById("host-sport").addEventListener("change", (e) => {
-    populateHostVenueOptions(e.target.value);
+    syncHostSport(e.target.value);
   });
 
   ["input-venue", "input-day-of-week", "input-start-time", "input-end-time"].forEach((id) => {
@@ -980,17 +1049,11 @@ function bindEvents() {
 
   hostForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const start = document.getElementById("host-start").value;
-    const end = document.getElementById("host-end").value;
-    const dayOfWeek = document.getElementById("host-day-of-week").value;
-    const venueId = document.getElementById("host-venue").value;
-    if (start >= end) {
-      showToast(t().toastInvalidWindow, "error");
-      return;
-    }
-    if (!isWithinVenueHours(venueId, dayOfWeek, start, end)) return;
+    const schedule = readSchedule("host");
+    if (!schedule) return;
+    const { venueId, dayOfWeek, windowStr } = schedule;
     try {
-      await apiFetch("/sessions", {
+      const published = await apiFetch("/sessions", {
         method: "POST",
         body: JSON.stringify({
           title: document.getElementById("host-title").value.trim(),
@@ -998,15 +1061,22 @@ function bindEvents() {
           venue_id: venueId,
           format: document.getElementById("host-format").value.trim(),
           max_players: Number(document.getElementById("host-max-players").value),
-          window: `${start}-${end}`,
+          window: windowStr,
           day_of_week: dayOfWeek,
-          host_user_id: CURRENT_USER_ID,
+          host_user_id: currentUserId,
           notes: document.getElementById("host-notes").value.trim(),
         }),
       });
       hostForm.reset();
       hostForm.hidden = true;
-      state.sessions = await apiFetch("/sessions");
+      state.sessions.unshift(published);
+      if (state.activeSport === published.sport) {
+        syncHostSport(published.sport);
+      } else {
+        syncFormWithSport(published.sport);
+        renderVenues();
+        await runMatchSearch(false);
+      }
       renderSessions();
       showToast(t().toastSessionPublished, "success");
     } catch (err) {
@@ -1021,7 +1091,7 @@ function bindEvents() {
       try {
         await apiFetch(`/sessions/${joinBtn.dataset.sessionId}/join`, {
           method: "POST",
-          body: JSON.stringify({ user_id: CURRENT_USER_ID }),
+          body: JSON.stringify({ user_id: currentUserId }),
         });
         state.sessions = await apiFetch("/sessions");
         renderSessions();
@@ -1036,7 +1106,7 @@ function bindEvents() {
       try {
         await apiFetch(`/sessions/${leaveBtn.dataset.sessionId}/leave`, {
           method: "POST",
-          body: JSON.stringify({ user_id: CURRENT_USER_ID }),
+          body: JSON.stringify({ user_id: currentUserId }),
         });
         state.sessions = await apiFetch("/sessions");
         renderSessions();

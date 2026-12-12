@@ -105,6 +105,8 @@
     };
   }
 
+  const CHECKIN_TTL_MS = 90 * 60 * 1000;
+  let checkinSequence = 0;
   const db = {
     venues: [
       makeVenue("court_01", "R. Brad Martin Student Wellness Center", "basketball_court", ["basketball"], "University District", 20, 35.1186, -89.938, uomHours, true, 11),
@@ -277,7 +279,7 @@
         ],
       },
     },
-    userCheckins: {}, // checkinId -> { id, venue_id, user_id, sport, active }
+    userCheckins: new Map(), // user ID -> one active check-in, scoped to this demo tab
     sessions: [
       {
         id: "ses_bball_01",
@@ -347,42 +349,53 @@
   };
 
   function parseMin(hhmm) {
+    if (!/^(?:[01]?\d|2[0-3]):[0-5]\d$|^24:00$/.test(hhmm)) {
+      throw new Error("Invalid time, expected HH:MM");
+    }
     const [h, m] = hhmm.split(":").map(Number);
     return h * 60 + m;
   }
 
   function parseWin(w) {
-    const [a, b] = w.split("-");
-    return [parseMin(a), parseMin(b)];
+    const parts = typeof w === "string" ? w.split("-") : [];
+    if (parts.length !== 2) throw new Error("Invalid time window, expected HH:MM-HH:MM");
+    const [start, end] = parts.map((part) => parseMin(part.trim()));
+    if (start >= end) throw new Error("Start time must be strictly before end time");
+    return [start, end];
   }
 
-  function validateVenueWindow(venueId, day, window) {
-    if (!venueId) return;
+  function venueForSport(venueId, sport) {
     const venue = db.venues.find((item) => item.id === venueId);
     if (!venue) throw new Error(`Venue '${venueId}' not found`);
+    if (sport != null && !venue.supported_sports.includes(sport)) {
+      throw new Error(`Venue '${venue.id}' does not support '${sport}'`);
+    }
+    return venue;
+  }
+
+  function validateVenueWindow(venueId, day, window, sport) {
+    const [start, end] = parseWin(window);
+    if (!venueId) return;
+    const venue = venueForSport(venueId, sport);
     const hours = venue.operating_hours?.[day];
     if (!hours) throw new Error(`${venue.name} is closed on ${day}`);
-    const [start, end] = parseWin(window);
     const [opensAt, closesAt] = parseWin(hours);
     if (start < opensAt || end > closesAt) {
       throw new Error(
         `${venue.name} is open ${hours} on ${day}; availability ${window} must fit within those hours`
       );
     }
+    return venue;
   }
 
   function validatePreferences(preferences) {
     for (const preference of preferences) {
-      if (!preference.preferred_venue_id || !preference.window) continue;
-      const venue = db.venues.find((item) => item.id === preference.preferred_venue_id);
-      if (!venue) throw new Error(`Venue '${preference.preferred_venue_id}' not found`);
-      if (!venue.supported_sports.includes(preference.sport)) {
-        throw new Error(`Venue '${venue.id}' does not support '${preference.sport}'`);
-      }
+      if (preference.window == null) continue;
       validateVenueWindow(
-        venue.id,
+        preference.preferred_venue_id,
         preference.day_of_week || "monday",
-        preference.window
+        preference.window,
+        preference.sport
       );
     }
   }
@@ -399,11 +412,9 @@
   }
 
   function venueSnapshot(v) {
-    const extra = Object.values(db.userCheckins).filter(
-      (c) => c.active && c.venue_id === v.id
-    ).length;
+    const extra = [...db.userCheckins.values()].filter((c) => c.venue_id === v.id).length;
     const active = v.base_active + extra;
-    const pct = Math.round((active / v.capacity) * 100);
+    const pct = (active / v.capacity) * 100;
     const status = pct < 40 ? "QUIET" : pct <= 75 ? "MODERATE" : "PEAK";
     return {
       id: v.id,
@@ -416,7 +427,7 @@
       operating_hours: v.operating_hours,
       hours_is_estimate: v.hours_is_estimate,
       active_count: active,
-      utilization_pct: pct,
+      utilization_pct: Math.round(pct),
       status,
     };
   }
@@ -434,6 +445,11 @@
       })),
       network_count: u.network_user_ids.length,
     };
+  }
+
+  function compareMatches(a, b) {
+    return b.score - a.score || b.overlap_minutes - a.overlap_minutes ||
+      a.candidate_id.localeCompare(b.candidate_id);
   }
 
   function discoverMatches(req) {
@@ -536,12 +552,10 @@
           training_plan: p.training_plan,
           in_network: netSet.has(u.id),
         };
-        if (!best[u.id] || card.score > best[u.id].score) best[u.id] = card;
+        if (!best[u.id] || compareMatches(card, best[u.id]) < 0) best[u.id] = card;
       }
     }
-    return Object.values(best).sort(
-      (a, b) => b.score - a.score || b.overlap_minutes - a.overlap_minutes
-    );
+    return Object.values(best).sort(compareMatches);
   }
 
   function answerChat(payload) {
@@ -642,12 +656,23 @@
     const method = (options.method || "GET").toUpperCase();
     const body = options.body ? JSON.parse(options.body) : {};
     const [pathname] = path.split("?");
+    // Check elapsed time on every request, even if the tab was asleep at expiry.
+    const now = Date.now();
+    for (const [uid, checkin] of db.userCheckins) {
+      if (Date.parse(checkin.expires_at) <= now) db.userCheckins.delete(uid);
+    }
 
     if (pathname === "/catalog/sports") {
       return { primary_sports: Object.keys(SPORT_CATALOG), sports: SPORT_CATALOG };
     }
     if (pathname === "/venues" && method === "GET") {
       return db.venues.map(venueSnapshot);
+    }
+    if (pathname.startsWith("/users/") && pathname.endsWith("/active-checkin") && method === "GET") {
+      const uid = pathname.split("/")[2];
+      if (!db.users[uid]) throw new Error(`User '${uid}' not found`);
+      const checkin = db.userCheckins.get(uid);
+      return checkin ? { ...checkin } : null;
     }
     if (pathname.startsWith("/users/") && pathname.endsWith("/connections")) {
       const uid = pathname.split("/")[2];
@@ -657,12 +682,14 @@
     if (pathname.startsWith("/users/") && pathname.endsWith("/preferences") && method === "PATCH") {
       const uid = pathname.split("/")[2];
       const u = db.users[uid];
-      if (typeof body.location_sharing_enabled === "boolean") {
-        u.location_sharing_enabled = body.location_sharing_enabled;
-      }
+      if (!u) throw new Error(`User '${uid}' not found`);
       if (Array.isArray(body.preferences)) {
         validatePreferences(body.preferences);
         u.preferences = body.preferences;
+      }
+      if (typeof body.location_sharing_enabled === "boolean") {
+        u.location_sharing_enabled = body.location_sharing_enabled;
+        if (!u.location_sharing_enabled) db.userCheckins.delete(uid);
       }
       return publicUser(u);
     }
@@ -674,28 +701,42 @@
       validateVenueWindow(
         body.venue_id,
         body.day_of_week || "monday",
-        body.window
+        body.window,
+        body.sport
       );
       return discoverMatches(body);
     }
     if (pathname === "/checkins" && method === "POST") {
+      venueForSport(body.venue_id, body.sport);
       const u = db.users[body.user_id];
-      if (u && !u.location_sharing_enabled) {
+      if (!u) throw new Error(`User '${body.user_id}' not found`);
+      if (body.consent_location_sharing === true) u.location_sharing_enabled = true;
+      if (!u.location_sharing_enabled || body.consent_location_sharing === false) {
         throw new Error(
           "Location sharing is disabled on your profile (location_sharing_enabled=false). Opt in to live venue sharing before checking in."
         );
       }
-      for (const c of Object.values(db.userCheckins)) {
-        if (c.user_id === body.user_id) c.active = false;
-      }
-      const id = `chk_${Date.now()}`;
-      db.userCheckins[id] = { id, venue_id: body.venue_id, user_id: body.user_id, sport: body.sport, active: true };
-      return { id, venue_id: body.venue_id, active: true };
+      const checkin = {
+        id: `chk_${now}_${++checkinSequence}`,
+        venue_id: body.venue_id,
+        sport: body.sport ?? null,
+        activity_plan: body.activity_plan ?? null,
+        checked_in_at: new Date(now).toISOString(),
+        expires_at: new Date(now + CHECKIN_TTL_MS).toISOString(),
+        checked_out_at: null,
+        active: true,
+      };
+      db.userCheckins.set(u.id, checkin);
+      return { ...checkin };
     }
     if (pathname.startsWith("/checkins/") && method === "DELETE") {
       const cid = pathname.split("/")[2];
-      if (db.userCheckins[cid]) db.userCheckins[cid].active = false;
-      return { id: cid, active: false };
+      for (const [uid, checkin] of db.userCheckins) {
+        if (checkin.id !== cid) continue;
+        db.userCheckins.delete(uid);
+        return { ...checkin, checked_out_at: new Date(now).toISOString(), active: false };
+      }
+      throw new Error(`Check-in '${cid}' not found`);
     }
     if (pathname === "/connections" && method === "POST") {
       const u = db.users[body.user_id];
@@ -710,22 +751,24 @@
       }));
     }
     if (pathname === "/sessions" && method === "POST") {
-      const venue = db.venues.find((v) => v.id === body.venue_id);
-      if (!venue) throw new Error(`Venue '${body.venue_id}' not found`);
-      if (!venue.supported_sports.includes(body.sport)) {
-        throw new Error(`Venue '${venue.id}' does not support '${body.sport}'`);
-      }
-      validateVenueWindow(
-        venue.id,
+      const venue = validateVenueWindow(
+        body.venue_id,
         body.day_of_week || "monday",
-        body.window
+        body.window,
+        body.sport
       );
+      if (!venue) throw new Error("Choose a venue for this session");
+      const format = (body.format || "").trim().toLowerCase();
+      const catalog = SPORT_CATALOG[body.sport];
+      if (!catalog || (format !== "open" && !catalog.formats.includes(format))) {
+        throw new Error(`Choose a valid format for ${body.sport}`);
+      }
       const host = db.users[body.host_user_id];
       const ses = {
         id: `ses_${Date.now()}`,
         title: body.title,
         sport: body.sport,
-        format: body.format,
+        format,
         venue_id: venue.id,
         venue_name: venue.name,
         window: body.window,
