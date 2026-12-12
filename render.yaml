@@ -1,0 +1,24 @@
+# One process owns the in-memory indices and the SQLite disk.
+# Render bills for the starter plan and disk. Review the plan before applying it.
+services:
+  - type: web
+    name: rally-rep-memphis
+    runtime: python
+    plan: starter
+    buildCommand: python -m pip install -r requirements.txt
+    startCommand: python -m uvicorn src.main:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass
+    disk:
+      name: rally-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: RALLY_MODE
+        value: live
+      - key: RALLY_FIREBASE_PROJECT_ID
+        value: sportsbuddysignin
+      - key: RALLY_DATABASE_PATH
+        value: /var/data/players.db
+      - key: RALLY_ALLOWED_ORIGIN
+        value: https://stevenl0823.github.io

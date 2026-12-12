@@ -14,18 +14,13 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import uvicorn
+from playwright.sync_api import expect, sync_playwright
 
 from src.api.routes import get_store
 from src.main import create_app
 from src.store import InMemoryStore
 from tests.asgi_client import ASGITestClient
-
-try:
-    from playwright.sync_api import sync_playwright
-
-    HAS_PLAYWRIGHT = True
-except Exception:  # pragma: no cover
-    HAS_PLAYWRIGHT = False
+from tests.browser import open_guest
 
 
 def http_call(
@@ -185,21 +180,17 @@ class TestBrowserTrilingualAndChatbotStress(unittest.TestCase):
     def tearDownClass(cls) -> None:
         cls.server.should_exit = True
         cls.thread.join(timeout=3.0)
+        cls.repo.close()
 
     def setUp(self) -> None:
         self.repo.reset_to_seed()
 
     def test_browser_trilingual_ui_switching_and_chatbot_navigation(self) -> None:
-        if not HAS_PLAYWRIGHT:
-            self.skipTest("Playwright not installed")
         with sync_playwright() as pw:
-            try:
-                browser = pw.chromium.launch()
-            except Exception as exc:  # pragma: no cover
-                self.skipTest(f"Chromium binary unavailable: {exc}")
+            browser = pw.chromium.launch()
             page = browser.new_page()
             try:
-                page.goto(self.base_url, wait_until="networkidle")
+                open_guest(page, self.base_url)
                 self.assertEqual(page.get_attribute("html", "lang"), "en")
 
                 # Switch to Chinese (中文)
@@ -220,7 +211,7 @@ class TestBrowserTrilingualAndChatbotStress(unittest.TestCase):
 
                 page.click("#chatbot-toggle-btn")
                 self.assertTrue(page.is_visible("#chatbot-panel"))
-                page.fill("#chatbot-input", "How is live traffic at Harborview pickleball?")
+                page.fill("#chatbot-input", "How is live traffic at University of Memphis pickleball?")
                 page.click("#chatbot-send-btn")
                 page.wait_for_function(
                     "document.getElementById('chatbot-messages').textContent.includes('University of Memphis Sports Complex Pickleball Courts')"
@@ -228,7 +219,8 @@ class TestBrowserTrilingualAndChatbotStress(unittest.TestCase):
 
                 # Click the assistant's suggested navigation chip -> switches to Live Occupancy tab!
                 page.click(".js-chat-nav[data-target-tab='occupancy']")
-                self.assertTrue(page.is_visible("#panel-occupancy"))
+                expect(page.locator("#panel-occupancy")).to_be_visible()
+                expect(page.locator("#input-sport")).to_have_value("pickleball")
             finally:
                 page.close()
                 browser.close()
@@ -314,7 +306,7 @@ class TestBrowserTrilingualAndChatbotStress(unittest.TestCase):
                     )
                     # Either 200 (joined while spot open) or 409 (clean capacity guardrail) is valid; never 5xx!
                     ok = code in (200, 409)
-            except Exception:
+            except (OSError, json.JSONDecodeError):
                 ok = False
 
             elapsed_ms = (time.perf_counter() - t0) * 1000.0

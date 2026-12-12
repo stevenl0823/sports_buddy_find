@@ -49,15 +49,19 @@ A privacy-first **Sports Buddy, Team Run & Live Venue Occupancy** full-stack web
 │   ├── services/matcher.py                      # Deterministic 0-100 compatibility matcher
 │   ├── api/routes.py                            # REST API endpoints
 │   └── web/                                     # Vanilla HTML5, CSS3 & ES2022 interactive SPA
-└── tests/                                       # 129 automated tests (Unit, 20 Reqs, 70 Use Cases, Integration & Perf)
+└── tests/                                       # Automated tests (Unit, 20 Reqs, 70 Use Cases, Integration & Perf)
 ```
 
 ## Quickstart
 
-### 1. Run All 129 Automated Tests & Local CI
+### 1. Run the tests and local CI
 ```bash
-# Run full test suite
-python3 -m unittest discover -s tests -v
+# Use Python 3.11+ and Node.js 22
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[dev]"
+python -m playwright install chromium
+python -m pytest -q
 
 # Or run the full 4-stage CI & Performance Benchmark pipeline
 bash scripts/run_ci.sh
@@ -68,26 +72,24 @@ See [`docs/VSCODE_SETUP_AND_WORKFLOW.md`](docs/VSCODE_SETUP_AND_WORKFLOW.md) for
 
 ### 3. Start Full-Stack Web App & API Server
 ```bash
-python3 -m uvicorn src.main:app --host 0.0.0.0 --port 8000
+python3 -m uvicorn src.main:app --host 127.0.0.1 --port 8000
 ```
 - **Interactive Web App:** `http://localhost:8000/`
 - **OpenAPI / Swagger Docs:** `http://localhost:8000/docs`
 - SQLite data is stored locally in `sports_buddy.db` (ignored by Git).
 
-### Google Sign-In Setup
+### 4. Use Google sign-in and persistent player profiles
 
-The web app uses Firebase Authentication to send users through Google's hosted OAuth sign-in; it does not collect Google passwords. To enable the button:
+The default local server and a standalone Pages build use sample players. The authenticated service verifies Firebase ID tokens and stores each player's preferences, visits, sessions and buddy network in a separate live database. Guests on the hosted site use an isolated browser demo.
 
-1. Create a Firebase project, add a Web app, and enable **Google** under Authentication sign-in providers.
-2. Add the deployed site domain (for example, `stevenl0823.github.io`) and `localhost` to Firebase Authentication's authorized domains.
-3. Copy the Firebase Web app's public configuration values into `src/web/auth-config.js`, then deploy the updated static site.
-
-Firebase Web config is public client configuration; do not put service-account keys or OAuth client secrets in this file. The current GitHub Pages app is a shared demo: Google sign-in confirms identity only, and the sports API/data are not protected by that sign-in or personalized to the Google account.
+Follow the [account hosting guide](docs/ACCOUNT_HOSTING.md) for deployment, Firebase settings, the Pages API origin and the two-account acceptance check. The included Render configuration uses paid resources.
 
 ## Core REST API Endpoints
 
 | Method | Path | Description |
 | :--- | :--- | :--- |
+| `GET` | `/me` | Retrieve the current player and initialize a profile at first sign-in |
+| `GET` | `/users/{id}/active-checkin` | Restore the current visit or return null |
 | `GET` | `/venues/{id}/occupancy` | Live active check-ins, utilization %, and `QUIET`/`MODERATE`/`PEAK` status |
 | `POST` | `/checkins` | Opt-in venue check-in (enforces `location_sharing_enabled` consent & 90-min TTL) |
 | `DELETE` | `/checkins/{id}` | Manual checkout immediately decrementing active occupancy |
