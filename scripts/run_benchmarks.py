@@ -21,6 +21,7 @@ import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPException
 from pathlib import Path
 from typing import Any
 
@@ -65,7 +66,7 @@ def run_endpoint_benchmark(
             with urllib.request.urlopen(req, timeout=8.0) as resp:
                 resp.read()
                 ok = 200 <= resp.status < 300
-        except Exception:
+        except (OSError, HTTPException):
             ok = False
         dt_ms = (time.perf_counter() - t0) * 1000.0
         with lock:
@@ -162,7 +163,7 @@ def run_mixed_stress_wave(base_url: str, total_requests: int = 600, concurrency:
                 with urllib.request.urlopen(req, timeout=8.0) as r:
                     r.read()
                     ok = r.status == 201
-        except Exception:
+        except (OSError, HTTPException):
             ok = False
 
         dt_ms = (time.perf_counter() - t0) * 1000.0

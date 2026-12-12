@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from src.models.schemas import Venue, VenueCheckIn
 from src.services.occupancy import compute_venue_occupancy
@@ -11,7 +11,7 @@ from src.services.occupancy import compute_venue_occupancy
 
 class TestOccupancyService(unittest.TestCase):
     def setUp(self) -> None:
-        self.ref_now = datetime(2026, 12, 5, 18, 0, 0, tzinfo=timezone.utc)
+        self.ref_now = datetime(2026, 12, 5, 18, 0, 0, tzinfo=UTC)
 
     def test_reference_example_3_occupancy_decay(self) -> None:
         """Reference Example 3:

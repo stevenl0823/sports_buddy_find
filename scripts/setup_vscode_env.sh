@@ -8,6 +8,7 @@ source .venv/bin/activate
 echo "==> Installing project and dev/test tools..."
 python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
+python -m playwright install chromium
 
 echo "==> Verifying test suite inside .venv..."
 python -m unittest discover -s tests -v
