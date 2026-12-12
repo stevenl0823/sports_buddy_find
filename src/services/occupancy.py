@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 from collections import Counter
-from datetime import datetime, timedelta, timezone
-from typing import Iterable
+from collections.abc import Iterable
+from datetime import UTC, datetime, timedelta
 
-from src.models.schemas import OccupancyStatus, Venue, VenueCheckIn, VenueOccupancyResponse
+from src.models.schemas import (
+    OccupancyStatus,
+    Venue,
+    VenueCheckIn,
+    VenueOccupancyResponse,
+)
 
 CHECKIN_TTL_MINUTES: int = 90
 CHECKIN_TTL: timedelta = timedelta(minutes=CHECKIN_TTL_MINUTES)
@@ -15,8 +20,8 @@ CHECKIN_TTL: timedelta = timedelta(minutes=CHECKIN_TTL_MINUTES)
 def ensure_utc(dt: datetime) -> datetime:
     """Normalize naive or timezone-aware datetimes to UTC for safe comparison."""
     if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
 
 
 def checkin_expires_at(checked_in_at: datetime, ttl_minutes: int = CHECKIN_TTL_MINUTES) -> datetime:
@@ -30,7 +35,7 @@ def is_checkin_active(
     ttl_minutes: int = CHECKIN_TTL_MINUTES,
 ) -> bool:
     """Determine whether a check-in is currently active within the 90-minute TTL window."""
-    ref_now = ensure_utc(now or datetime.now(timezone.utc))
+    ref_now = ensure_utc(now or datetime.now(UTC))
     checked_in = ensure_utc(checkin.checked_in_at)
 
     if checkin.checked_out_at is not None:
@@ -68,7 +73,7 @@ def compute_venue_occupancy(
     - Safely handles `capacity <= 0` (even if unvalidated objects are passed) without ZeroDivisionError.
     - Returns aggregate counts only — zero user IDs, raw coordinates, or check-in history.
     """
-    ref_now = ensure_utc(now or datetime.now(timezone.utc))
+    ref_now = ensure_utc(now or datetime.now(UTC))
     active_records = [
         c
         for c in checkins
@@ -87,7 +92,7 @@ def compute_venue_occupancy(
         raw_pct = (active_count / venue.capacity) * 100.0
         safe_capacity = venue.capacity
 
-    utilization_pct = int(round(raw_pct))
+    utilization_pct = round(raw_pct)
     status = classify_occupancy_status(raw_pct)
 
     return VenueOccupancyResponse(

@@ -1,3 +1,6 @@
 fastapi>=0.110.0
 pydantic>=2.6.0
 uvicorn>=0.29.0
+google-auth[requests]>=2.38,<3
+cachecontrol>=0.14,<1
+cryptography>=43
