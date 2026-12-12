@@ -66,6 +66,7 @@ class InMemoryStore:
         database_path: str | Path | None = None,
         *,
         demo_data: bool = True,
+        project_id: str | None = None,
     ) -> None:
         self._lock = threading.RLock()
         self._demo_data = demo_data
@@ -73,6 +74,25 @@ class InMemoryStore:
             str(database_path) if database_path is not None else ":memory:",
             check_same_thread=False,
         )
+        # Database files from the original, unauthenticated app contain demo data.
+        # Bind each new file to its mode and Firebase project before reading any rows.
+        legacy = self._database.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'"
+        ).fetchone()
+        scope = "demo" if demo_data else f"accounts:{project_id or ''}"
+        with self._database:
+            self._database.execute(
+                "CREATE TABLE IF NOT EXISTS app_scope (id INTEGER PRIMARY KEY, scope TEXT NOT NULL)"
+            )
+            self._database.execute(
+                "INSERT OR IGNORE INTO app_scope (id, scope) VALUES (1, ?)",
+                ("demo" if legacy else scope,),
+            )
+            stored_scope = self._database.execute("SELECT scope FROM app_scope WHERE id=1").fetchone()[0]
+        if stored_scope != scope:
+            self._database.close()
+            raise RuntimeError("This database belongs to a different app mode or Firebase project.")
+
         self._database.executescript(
             """
             CREATE TABLE IF NOT EXISTS users (

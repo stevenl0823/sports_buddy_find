@@ -24,6 +24,8 @@ export RALLY_ALLOWED_ORIGIN=https://stevenl0823.github.io
 python -m uvicorn src.main:app --host 127.0.0.1 --port 3000 --workers 1
 ```
 
+Setting a database path without a Firebase project stops startup. A database is bound to its original app mode and Firebase project. Select a fresh file for the first live deployment. Older, unmarked databases are treated as demo data.
+
 The project ID must match the public Firebase web app configuration in [auth-config.js](../src/web/auth-config.js). The server verifies Firebase ID tokens with Google's public signing certificates. No service-account key belongs in this repository. In Firebase Authentication, enable Google and authorize the domains used to open the app, including `stevenl0823.github.io` and the server hostname if it serves the UI directly. Use `localhost` for a local test.
 
 ## Deploy

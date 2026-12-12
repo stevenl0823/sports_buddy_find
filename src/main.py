@@ -42,7 +42,9 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.project_id = project_id
-    app.state.store = InMemoryStore(database_path=database_path, demo_data=project_id is None)
+    app.state.store = InMemoryStore(
+        database_path=database_path, demo_data=project_id is None, project_id=project_id
+    )
     if project_id:
         app.add_middleware(
             CORSMiddleware,
@@ -74,7 +76,10 @@ def create_app(
 def configured_app() -> FastAPI:
     project_id = os.getenv("RALLY_FIREBASE_PROJECT_ID")
     database = os.getenv("RALLY_DATABASE_PATH")
-    if os.getenv("RENDER") or os.getenv("RALLY_MODE") == "live" or project_id is not None:
+    if (
+        os.getenv("RENDER") or os.getenv("RALLY_MODE") == "live"
+        or project_id is not None or database is not None
+    ):
         if not project_id or not database or database == ":memory:":
             raise RuntimeError("Live mode requires RALLY_FIREBASE_PROJECT_ID and RALLY_DATABASE_PATH.")
         return create_app(
@@ -82,7 +87,7 @@ def configured_app() -> FastAPI:
             database_path=database,
             allowed_origin=os.getenv("RALLY_ALLOWED_ORIGIN", PAGES_ORIGIN),
         )
-    return create_app(database_path=database or WEB_DIR.parent.parent / "sports_buddy.db")
+    return create_app(database_path=WEB_DIR.parent.parent / "sports_buddy.db")
 
 
 app = configured_app()

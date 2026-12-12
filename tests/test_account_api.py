@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,7 +10,7 @@ from unittest.mock import patch
 
 from google.auth.exceptions import TransportError
 
-from src.main import PAGES_ORIGIN, create_app
+from src.main import PAGES_ORIGIN, configured_app, create_app
 from tests.asgi_client import ASGITestClient
 from tests.test_api import assert_no_pii_anywhere
 
@@ -211,3 +212,25 @@ class TestAccountAPI(unittest.TestCase):
             self.assertEqual(preflight.status_code, status)
             expected = PAGES_ORIGIN if origin == PAGES_ORIGIN else None
             self.assertEqual(preflight.headers.get("access-control-allow-origin"), expected)
+
+    def test_database_path_alone_cannot_start_an_unauthenticated_service(self):
+        self.profile(ALICE)
+        with (
+            patch.dict(os.environ, {"RALLY_DATABASE_PATH": str(self.path)}, clear=True),
+            self.assertRaisesRegex(RuntimeError, "RALLY_FIREBASE_PROJECT_ID"),
+        ):
+            configured_app()
+
+    def test_live_database_cannot_be_reopened_as_demo_or_other_project(self):
+        self.profile(ALICE)
+        for project in (None, "other-project"):
+            with self.subTest(project=project), self.assertRaisesRegex(RuntimeError, "database"):
+                create_app(project_id=project, database_path=self.path)
+        self.assertEqual(self.profile(ALICE)["home_area"], "Memphis")
+
+    def test_demo_database_cannot_be_used_for_live_sign_in(self):
+        path = self.path.parent / "demo.db"
+        demo = create_app(database_path=path)
+        demo.state.store.close()
+        with self.assertRaisesRegex(RuntimeError, "database"):
+            create_app(project_id=PROJECT, database_path=path)
