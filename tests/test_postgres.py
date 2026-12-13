@@ -61,6 +61,33 @@ class TestPostgres(unittest.TestCase):
         self.addCleanup(app.state.store.close)
         return ASGITestClient(app)
 
+    def test_precreated_tables_work_without_create_privileges(self):
+        self.start().app.state.store.close()
+        admin = self.enterContext(psycopg.connect(self.url, autocommit=True))
+        name = f"rally_app_{uuid4().hex}"
+        role = sql.Identifier(name)
+        admin.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(role))
+        self.addCleanup(admin.execute, sql.SQL("DROP ROLE {}").format(role))
+        self.addCleanup(admin.execute, sql.SQL("DROP OWNED BY {}").format(role))
+        admin.execute(sql.SQL("GRANT USAGE ON SCHEMA rally_rep TO {}").format(role))
+        admin.execute(sql.SQL(
+            "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA rally_rep TO {}"
+        ).format(role))
+
+        # Apply the role to every pool connection without a second set of credentials.
+        self.url += ("&" if "?" in self.url else "?") + f"options=-crole%3D{name}"
+        with psycopg.connect(self.url) as restricted:
+            privileges = restricted.execute(
+                "SELECT current_user, has_database_privilege(current_database(), 'CREATE'), "
+                "has_schema_privilege('rally_rep', 'CREATE')"
+            ).fetchone()
+            self.assertEqual(privileges, (name, False, False))
+
+        client = self.start()
+        profile = client.get("/me", headers=ALICE)
+        self.assertEqual(profile.status_code, 200)
+        self.assertEqual(client.get("/me", headers=ALICE).json()["id"], profile.json()["id"])
+
     def test_live_profiles_matching_and_team_rosters_survive_restart(self):
         # Exercise the same entrypoint and environment as a Render service.
         env = {"RENDER": "true", "RALLY_FIREBASE_PROJECT_ID": PROJECT, "DATABASE_URL": self.url}

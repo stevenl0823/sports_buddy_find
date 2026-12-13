@@ -6,14 +6,20 @@ The [Render service](https://rally-rep-memphis.onrender.com/) also serves the we
 
 ## Connect Neon
 
-1. In [Neon](https://console.neon.tech/), create a **Free** project in a nearby US region. Use a dedicated database. The app creates its own `rally_rep` schema and tables on first startup.
-2. Select **Connect**, enable **Connection pooling**, then copy the PostgreSQL connection string with its TLS parameters. It contains a password. Keep it out of Git, screenshots, issue descriptions and chat.
+1. Use a dedicated database in a [Neon](https://console.neon.tech/) **Free** project. For a new database, the owner can initialize the schema once. The existing Memphis deployment already has its five tables.
+2. Select **Connect**, choose the app's restricted read/write role, enable **Connection pooling**, then copy the PostgreSQL connection string with its TLS parameters. It contains a password. Keep it out of Git, screenshots, issue descriptions and chat.
 3. In [Render Environment](https://dashboard.render.com/web/srv-dcee9bnf3r2c73ceg1p0/env), add the key `DATABASE_URL`, paste the URL as its value and select **Save and deploy**. Keep the public Firebase project ID `sportsbuddysignin` and allowed origin `https://stevenl0823.github.io`. Leave `RALLY_DATABASE_PATH` unset on Render.
 4. Wait for [the health check](https://rally-rep-memphis.onrender.com/health) to report `ok`. The initial `waiting_for_database` state means only guest mode is available. Confirm a signed-out request to `/me` returns HTTP 401 and `/venues` responds with the venue catalog. A fresh database has zero player check-ins.
 5. In [Firebase Authentication](https://console.firebase.google.com/project/sportsbuddysignin/authentication/providers), enable Google. Add `stevenl0823.github.io` and `rally-rep-memphis.onrender.com` to the authorized domains for the UIs you use. The domain list contains hostnames without protocols or paths. Google ID tokens are verified by FastAPI against the configured project. No Firebase administrator key is needed.
 6. Once the service is ready and CI passes, merge the reviewed pull request into `main`. The Pages workflow publishes [the website](https://stevenl0823.github.io/sports_buddy_find/). This repository defaults to the Render API above. The optional Actions variable `RALLY_API_ORIGIN` overrides that address. Use only a trusted HTTPS origin because the client sends Firebase tokens there. Forks default to guest mode.
 
 The existing API service uses manual deploys from the feature branch. After merging, set the service branch to `main` in Render settings before deleting the feature branch or deploying future updates. Do not create a second service from the blueprint for this deployment. The [blueprint](../render.yaml) describes the free configuration for a fresh deployment.
+
+## Database permissions
+
+The service login uses `USAGE` on the `rally_rep` schema and `SELECT`, `INSERT`, `UPDATE` and `DELETE` on its five tables. It does not need permission to create schemas, tables, databases or roles. Apply schema changes separately as the owner.
+
+To set up a **new** database, run the PostgreSQL initialization in [src/database.py](../src/database.py) once as the owner, using the intended Firebase project. Then create a Neon read/write role scoped to `rally_rep` and use its pooled URL for Render. An empty installation needs `app_scope`, `users`, `team_sessions`, `active_checkins` and `buddy_connections`. Startup validates the Firebase project against `app_scope` even when the service login cannot create tables.
 
 ## Limits and privacy
 
@@ -30,7 +36,7 @@ Sign in from two browser profiles. Save overlapping availability and check the m
 
 ## Development and CI
 
-The tests simulate Firebase verification. GitHub Actions runs the browser tests and provisions PostgreSQL 16 for the database suite. To run those tests locally, set `RALLY_TEST_DATABASE_URL` to a local PostgreSQL instance with a test role that has `CREATEDB` privileges. For example, use `postgresql://localhost/postgres` with a suitably configured local role. The tests create temporary databases and remove them afterward. Never use a live connection string for testing.
+The tests simulate Firebase verification. GitHub Actions runs the browser tests and provisions PostgreSQL 16 for the database suite. To run those tests locally, set `RALLY_TEST_DATABASE_URL` to a disposable local PostgreSQL instance. The test administrator needs to create temporary databases and roles and switch to the temporary role. The tests remove these resources afterward. Never use a live connection string for testing.
 
 ```bash
 source .venv/bin/activate
