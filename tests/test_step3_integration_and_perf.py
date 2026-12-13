@@ -11,10 +11,11 @@ import unittest
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import uvicorn
+from playwright.sync_api import sync_playwright
 
 from src.api.routes import get_store
 from src.main import create_app
@@ -22,13 +23,7 @@ from src.models.schemas import MatchCandidate, MatchRequest, Venue, VenueCheckIn
 from src.services.matcher import search_matches
 from src.services.occupancy import compute_venue_occupancy
 from src.store import InMemoryStore
-
-try:
-    from playwright.sync_api import sync_playwright
-
-    HAS_PLAYWRIGHT = True
-except Exception:  # pragma: no cover
-    HAS_PLAYWRIGHT = False
+from tests.browser import enter_guest, open_guest
 
 
 def http_json(
@@ -81,6 +76,7 @@ class TestStep3IntegrationAndPerformance(unittest.TestCase):
     def tearDownClass(cls) -> None:
         cls.server.should_exit = True
         cls.thread.join(timeout=3.0)
+        cls.repo.close()
 
     def setUp(self) -> None:
         self.repo.reset_to_seed()
@@ -267,17 +263,15 @@ class TestStep3IntegrationAndPerformance(unittest.TestCase):
         self.assertEqual(occ_final["status"], "QUIET")
 
     def test_INT_03_browser_e2e_host_session_and_join_workflow(self) -> None:
-        if not HAS_PLAYWRIGHT:
-            self.skipTest("Playwright not installed")
         with sync_playwright() as pw:
-            try:
-                browser = pw.chromium.launch()
-            except Exception as exc:  # pragma: no cover
-                self.skipTest(f"Chromium binary unavailable: {exc}")
+            browser = pw.chromium.launch()
             page = browser.new_page()
             try:
-                page.goto(self.base_url, wait_until="networkidle")
+                open_guest(page, self.base_url)
                 page.click("#tab-btn-sessions")
+                page.click("#session-card-ses_bball_01 .js-join-session")
+                page.wait_for_selector("#session-card-ses_bball_01 .js-leave-session")
+                self.assertIn("u_me", self.repo.sessions["ses_bball_01"].participant_ids)
                 page.click("#btn-toggle-host-form")
                 page.fill("#host-title", "Integration Test Evening Run")
                 page.click("#btn-submit-host-session")
@@ -285,6 +279,35 @@ class TestStep3IntegrationAndPerformance(unittest.TestCase):
                     "document.getElementById('team-sessions-list').textContent.includes('Integration Test Evening Run')"
                 )
                 self.assertIn("Integration Test Evening Run", page.text_content("#team-sessions-list") or "")
+            finally:
+                page.close()
+                browser.close()
+
+    def test_INT_04_browser_checkout_survives_reload(self) -> None:
+        def count() -> int:
+            status, data = http_json(self.base_url, "GET", "/venues/court_01/occupancy")
+            self.assertEqual(status, 200)
+            return data["active_count"]
+
+        baseline = count()
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            page = browser.new_page()
+            try:
+                open_guest(page, self.base_url)
+                page.click("#tab-btn-occupancy")
+                page.check("#toggle-location-consent")
+                page.get_by_text("Opted In", exact=False).wait_for()
+                page.click("#btn-checkin-court_01")
+                page.wait_for_selector("#btn-checkout-court_01")
+                self.assertEqual(count(), baseline + 1)
+
+                page.reload()
+                enter_guest(page)
+                page.click("#tab-btn-occupancy")
+                page.click("#btn-checkout-court_01")
+                page.wait_for_selector("#btn-checkin-court_01")
+                self.assertEqual(count(), baseline)
             finally:
                 page.close()
                 browser.close()
@@ -371,7 +394,7 @@ class TestStep3IntegrationAndPerformance(unittest.TestCase):
         self.assertLess(median_ms, 80.0, f"Expected 1,000-candidate ranking < 80ms, got {median_ms:.2f}ms")
 
     def test_PERF_04_occupancy_2000_checkins_decay_throughput_sla(self) -> None:
-        now = datetime(2026, 12, 5, 18, 0, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 12, 5, 18, 0, 0, tzinfo=UTC)
         venue = Venue(id="v_arena", name="Mega Fitness Center", capacity=500)
         records = [
             VenueCheckIn(

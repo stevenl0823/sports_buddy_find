@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from src.api.auth import Actor, get_store, require_owner
 from src.models.schemas import (
     PRIMARY_SPORTS,
     SPORT_CATALOG,
@@ -30,18 +33,27 @@ from src.models.schemas import (
 from src.services.chatbot import generate_chat_response
 from src.store import (
     ConsentRequiredError,
+    DuplicateUserError,
     InMemoryStore,
     KeyNotFoundError,
     SessionCapacityError,
-    store as default_store,
 )
 
 router = APIRouter()
+Repository = Annotated[InMemoryStore, Depends(get_store)]
 
 
-def get_store() -> InMemoryStore:
-    """Dependency provider allowing isolated store injection in automated tests."""
-    return default_store
+@contextmanager
+def _validation_errors() -> Iterator[None]:
+    """Keep store validation failures consistent across scheduling and onboarding."""
+    try:
+        yield
+    except KeyNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except DuplicateUserError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/health", tags=["system"])
@@ -63,8 +75,8 @@ def get_sports_catalog() -> dict[str, Any]:
 
 @router.get("/venues", response_model=list[PublicVenue], tags=["occupancy"])
 def list_venues(
+    repo: Repository,
     sport: str | None = Query(default=None, description="Optional sport filter"),
-    repo: InMemoryStore = Depends(get_store),
 ) -> list[PublicVenue]:
     try:
         return repo.list_public_venues(sport=sport)
@@ -79,7 +91,7 @@ def list_venues(
 )
 def get_venue_occupancy(
     venue_id: str,
-    repo: InMemoryStore = Depends(get_store),
+    repo: Repository,
 ) -> VenueOccupancyResponse:
     try:
         return repo.get_venue_occupancy(venue_id)
@@ -95,8 +107,10 @@ def get_venue_occupancy(
 )
 def create_checkin(
     payload: CheckInCreate,
-    repo: InMemoryStore = Depends(get_store),
+    actor: Actor,
+    repo: Repository,
 ) -> CheckInResponse:
+    require_owner(actor, payload.user_id)
     try:
         return repo.create_checkin(payload)
     except KeyNotFoundError as exc:
@@ -114,10 +128,11 @@ def create_checkin(
 )
 def delete_checkin(
     checkin_id: str,
-    repo: InMemoryStore = Depends(get_store),
+    actor: Actor,
+    repo: Repository,
 ) -> CheckInResponse:
     try:
-        return repo.checkout(checkin_id)
+        return repo.checkout(checkin_id, user_id=actor)
     except KeyNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
@@ -132,10 +147,16 @@ def delete_checkin(
 )
 def search_partner_matches(
     payload: MatchRequest,
-    repo: InMemoryStore = Depends(get_store),
+    actor: Actor,
+    repo: Repository,
 ) -> list[MatchItem]:
     """Return deterministically ranked partner matches adhering to the strict MatchItem schema."""
-    return repo.find_matches(payload)
+    if actor:
+        if payload.requester_id is not None:
+            require_owner(actor, payload.requester_id)
+        payload = payload.model_copy(update={"requester_id": actor})
+    with _validation_errors():
+        return repo.find_matches(payload)
 
 
 @router.post(
@@ -145,22 +166,36 @@ def search_partner_matches(
 )
 def discover_partner_matches(
     payload: MatchRequest,
-    repo: InMemoryStore = Depends(get_store),
+    actor: Actor,
+    repo: Repository,
 ) -> list[EnrichedMatchItem]:
     """Return enriched public match cards (zero PII/GPS) for the interactive web interface."""
-    return repo.discover_enriched_matches(payload)
+    if actor:
+        if payload.requester_id is not None:
+            require_owner(actor, payload.requester_id)
+        payload = payload.model_copy(update={"requester_id": actor})
+    with _validation_errors():
+        return repo.discover_enriched_matches(payload)
 
 
 # --- User Onboarding, Preferences & Network ---
 
 
+@router.get("/me", tags=["users"])
+def my_profile(actor: Actor, repo: Repository) -> PublicUserProfile:
+    return repo.get_public_user(actor or "u_me")
+
+
 @router.get("/users", response_model=list[PublicUserProfile], tags=["users"])
-def list_users(repo: InMemoryStore = Depends(get_store)) -> list[PublicUserProfile]:
+def list_users(actor: Actor, repo: Repository) -> list[PublicUserProfile]:
+    if actor:
+        raise HTTPException(403, "Use partner matching to find other players.")
     return repo.list_public_users()
 
 
 @router.get("/users/{user_id}", response_model=PublicUserProfile, tags=["users"])
-def get_user(user_id: str, repo: InMemoryStore = Depends(get_store)) -> PublicUserProfile:
+def get_user(user_id: str, actor: Actor, repo: Repository) -> PublicUserProfile:
+    require_owner(actor, user_id)
     try:
         return repo.get_public_user(user_id)
     except KeyNotFoundError as exc:
@@ -175,9 +210,25 @@ def get_user(user_id: str, repo: InMemoryStore = Depends(get_store)) -> PublicUs
 )
 def create_user(
     payload: UserCreateRequest,
-    repo: InMemoryStore = Depends(get_store),
+    actor: Actor,
+    repo: Repository,
 ) -> PublicUserProfile:
-    return repo.create_user(payload)
+    if actor:
+        raise HTTPException(403, "Profiles are created automatically at sign-in.")
+    with _validation_errors():
+        return repo.create_user(payload)
+
+
+@router.get("/users/{user_id}/active-checkin", tags=["occupancy"])
+def get_active_checkin(
+    user_id: str,
+    actor: Actor,
+    repo: Repository,
+) -> CheckInResponse | None:
+    """Return only the current check-in for restoring the checkout control."""
+    require_owner(actor, user_id)
+    with _validation_errors():
+        return repo.get_active_checkin(user_id)
 
 
 @router.patch(
@@ -188,19 +239,21 @@ def create_user(
 def update_preferences(
     user_id: str,
     payload: UserPreferencesUpdate,
-    repo: InMemoryStore = Depends(get_store),
+    actor: Actor,
+    repo: Repository,
 ) -> PublicUserProfile:
-    try:
+    require_owner(actor, user_id)
+    with _validation_errors():
         return repo.update_user_preferences(user_id, payload)
-    except KeyNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
 
 @router.post("/connections", response_model=PublicUserProfile, tags=["network"])
 def connect_buddy(
     payload: BuddyConnectRequest,
-    repo: InMemoryStore = Depends(get_store),
+    actor: Actor,
+    repo: Repository,
 ) -> PublicUserProfile:
+    require_owner(actor, payload.user_id)
     try:
         return repo.connect_buddies(payload.user_id, payload.buddy_id)
     except KeyNotFoundError as exc:
@@ -216,10 +269,16 @@ def connect_buddy(
 )
 def get_user_connections(
     user_id: str,
-    repo: InMemoryStore = Depends(get_store),
+    actor: Actor,
+    repo: Repository,
 ) -> list[PublicUserProfile]:
+    require_owner(actor, user_id)
     try:
-        return repo.list_user_connections(user_id)
+        buddies = repo.list_user_connections(user_id)
+        if actor:
+            return [buddy.model_copy(update={"location_sharing_enabled": False, "preferences": []})
+                    for buddy in buddies]
+        return buddies
     except KeyNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
@@ -229,8 +288,9 @@ def get_user_connections(
 
 @router.get("/sessions", response_model=list[TeamSession], tags=["sessions"])
 def list_team_sessions(
+    actor: Actor,
+    repo: Repository,
     sport: str | None = Query(default=None),
-    repo: InMemoryStore = Depends(get_store),
 ) -> list[TeamSession]:
     try:
         return repo.list_sessions(sport=sport)
@@ -246,14 +306,12 @@ def list_team_sessions(
 )
 def create_team_session(
     payload: TeamSessionCreate,
-    repo: InMemoryStore = Depends(get_store),
+    actor: Actor,
+    repo: Repository,
 ) -> TeamSession:
-    try:
+    require_owner(actor, payload.host_user_id)
+    with _validation_errors():
         return repo.create_session(payload)
-    except KeyNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post(
@@ -264,8 +322,10 @@ def create_team_session(
 def join_team_session(
     session_id: str,
     payload: TeamSessionJoinRequest,
-    repo: InMemoryStore = Depends(get_store),
+    actor: Actor,
+    repo: Repository,
 ) -> TeamSession:
+    require_owner(actor, payload.user_id)
     try:
         return repo.join_session(session_id, payload.user_id)
     except KeyNotFoundError as exc:
@@ -282,8 +342,10 @@ def join_team_session(
 def leave_team_session(
     session_id: str,
     payload: TeamSessionJoinRequest,
-    repo: InMemoryStore = Depends(get_store),
+    actor: Actor,
+    repo: Repository,
 ) -> TeamSession:
+    require_owner(actor, payload.user_id)
     try:
         return repo.leave_session(session_id, payload.user_id)
     except KeyNotFoundError as exc:
@@ -300,7 +362,10 @@ def leave_team_session(
 )
 def chat_with_assistant(
     payload: ChatRequest,
-    repo: InMemoryStore = Depends(get_store),
+    actor: Actor,
+    repo: Repository,
 ) -> ChatResponse:
     """Answer live venue traffic, partner-matching, team-run, and privacy questions in en, zh, or es."""
+    if actor:
+        payload = payload.model_copy(update={"user_id": actor})
     return generate_chat_response(payload, repo)

@@ -3,10 +3,17 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any, Literal
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 PRIMARY_SPORTS: tuple[str, ...] = ("basketball", "golf", "pickleball", "workout")
 DAY_OF_WEEK_KEYS: tuple[str, ...] = (
@@ -91,8 +98,8 @@ _TIME_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
 
 def normalize_sport(raw: str) -> str:
     """Normalize sport names (e.g., 'Pickle Ball' -> 'pickleball') and reject blank strings."""
-    if not isinstance(raw, str):
-        raise ValueError("Sport must be a string")
+    if not isinstance(raw, str) or not raw:
+        raise ValueError("Sport must be a non-empty string")
     cleaned = " ".join(raw.strip().lower().split())
     if not cleaned:
         raise ValueError("Sport must not be empty")
@@ -106,7 +113,7 @@ def normalize_sport(raw: str) -> str:
 
 def parse_hhmm_to_minutes(hhmm: str) -> int:
     """Parse 'HH:MM' into minutes since 00:00 (allows 24:00 only as end-of-day)."""
-    if not isinstance(hhmm, str):
+    if not isinstance(hhmm, str) or not hhmm:
         raise ValueError("Time must be formatted as HH:MM")
     match = _TIME_RE.match(hhmm.strip())
     if not match:
@@ -346,7 +353,7 @@ class VenueCheckIn(BaseModel):
     user_id: str = Field(..., min_length=1, exclude=True, repr=False)
     sport: str | None = None
     activity_plan: str | None = None
-    checked_in_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    checked_in_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     checked_out_at: datetime | None = None
 
     @field_validator("sport")

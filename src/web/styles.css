@@ -1356,3 +1356,5 @@ textarea:focus {
     height: min(470px, calc(100vh - 5.5rem));
   }
 }
+
+#chatbot-widget[hidden] { display: none; }

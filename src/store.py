@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
-import sqlite3
+import json
 import threading
 import uuid
-from datetime import datetime, timedelta, timezone
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from src.database import PlayerDatabase
 from src.models.schemas import (
+    SPORT_CATALOG,
     CheckInCreate,
     CheckInResponse,
     EnrichedMatchItem,
@@ -31,9 +35,10 @@ from src.models.schemas import (
 )
 from src.services.matcher import evaluate_candidate, search_matches
 from src.services.occupancy import (
-    CHECKIN_TTL_MINUTES,
+    CHECKIN_TTL,
     checkin_expires_at,
     compute_venue_occupancy,
+    ensure_utc,
     is_checkin_active,
 )
 
@@ -46,6 +51,10 @@ class ConsentRequiredError(PermissionError):
     """Raised when a check-in is attempted while location sharing consent is disabled."""
 
 
+class DuplicateUserError(ValueError):
+    """Raised when registration would overwrite an existing profile."""
+
+
 class SessionCapacityError(ValueError):
     """Raised when attempting to join a full team session."""
 
@@ -53,43 +62,79 @@ class SessionCapacityError(ValueError):
 class InMemoryStore:
     """Thread-safe application state store with privacy-safe query helpers."""
 
-    def __init__(self, seed: bool = True, database_path: str | Path | None = None) -> None:
+    def __init__(
+        self,
+        seed: bool = True,
+        database_path: str | Path | None = None,
+        *,
+        demo_data: bool = True,
+        project_id: str | None = None,
+        database_url: str | None = None,
+    ) -> None:
         self._lock = threading.RLock()
-        self._database = sqlite3.connect(
-            str(database_path) if database_path is not None else ":memory:",
-            check_same_thread=False,
-        )
-        self._database.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS users (
-                id TEXT PRIMARY KEY,
-                payload TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS team_sessions (
-                id TEXT PRIMARY KEY,
-                payload TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS buddy_connections (
-                user_id TEXT NOT NULL,
-                buddy_id TEXT NOT NULL,
-                PRIMARY KEY (user_id, buddy_id)
-            );
-            """
-        )
+        self._demo_data = demo_data
+        if database_url is not None and (database_path is not None or demo_data or not project_id):
+            raise ValueError("PostgreSQL requires a Firebase project and a separate account database.")
+        self._revision: int | None = None
+        scope = "demo" if demo_data else f"accounts:{project_id or ''}"
+        self._database = PlayerDatabase(database_path, database_url, scope)
         self.venues: dict[str, Venue] = {}
         self.users: dict[str, UserProfile] = {}
         self.checkins: dict[str, VenueCheckIn] = {}
         self.sessions: dict[str, TeamSession] = {}
         if seed:
             self.reset_to_seed()
-        self._restore_persisted_state()
+        with self._access():
+            if self._database.pool is None:
+                self._restore_persisted_state()
+
+    @contextmanager
+    def _access(self) -> Iterator[None]:
+        """Keep writes atomic and refresh indexes across overlapping Render deploys."""
+        with self._lock:
+            db = self._database
+            if db.pool is None:
+                with db.transaction():
+                    yield
+                return
+            # Rows can be shared by two processes during rollout. One lock per
+            # operation also serializes capacity checks, joins and consent changes.
+            committed = False
+            try:
+                with db.transaction():
+                    revision = db.execute(
+                        "SELECT revision FROM app_scope WHERE id=1 FOR UPDATE"
+                    ).fetchone()[0]
+                    if self._revision != revision:
+                        self.users.clear()
+                        self.sessions.clear()
+                        self.checkins.clear()
+                        self._restore_persisted_state()
+                    yield
+                    if db.changed:
+                        db.execute("UPDATE app_scope SET revision=revision+1 WHERE id=1")
+                        revision += 1
+                self._revision = revision
+                committed = True
+            finally:
+                if not committed:
+                    # A failed commit or aborted operation must never leave local
+                    # state visible as if it had reached the database.
+                    self._revision = None
 
     def _restore_persisted_state(self) -> None:
-        """Overlay saved user and session updates onto the deterministic seed data."""
+        """Restore users, sessions, connections and unexpired check-ins."""
         with self._lock:
             for (payload,) in self._database.execute("SELECT payload FROM users"):
                 user = UserProfile.model_validate_json(payload)
                 self.users[user.id] = user
+            for user_id, payload in self._database.execute(
+                "SELECT user_id, payload FROM active_checkins"
+            ):
+                # VenueCheckIn excludes user_id from serialized API data.
+                record = VenueCheckIn(user_id=user_id, **json.loads(payload))
+                self.checkins[record.id] = record
+            self._prune_expired_checkins(datetime.now(UTC))
             for (payload,) in self._database.execute("SELECT payload FROM team_sessions"):
                 session = TeamSession.model_validate_json(payload)
                 self.sessions[session.id] = session
@@ -108,7 +153,12 @@ class InMemoryStore:
             """,
             (user.id, user.model_dump_json()),
         )
-        self._database.commit()
+        if not user.location_sharing_enabled:
+            self._database.execute(
+                "DELETE FROM active_checkins WHERE user_id = ?", (user.id,)
+            )
+        if not user.location_sharing_enabled:
+            self._forget_checkins(user.id)
 
     def _persist_session(self, session: TeamSession) -> None:
         self._database.execute(
@@ -118,17 +168,16 @@ class InMemoryStore:
             """,
             (session.id, session.model_dump_json()),
         )
-        self._database.commit()
 
     def close(self) -> None:
-        """Close the backing SQLite connection."""
+        """Close the local database or the PostgreSQL pool."""
         with self._lock:
             self._database.close()
 
     def reset_to_seed(self, reference_now: datetime | None = None) -> None:
         """Populate realistic demo data across Basketball, Golf, Pickleball, and Workout."""
         with self._lock:
-            now = reference_now or datetime.now(timezone.utc)
+            now = reference_now or datetime.now(UTC)
             self.venues.clear()
             self.users.clear()
             self.checkins.clear()
@@ -277,6 +326,9 @@ class InMemoryStore:
             ]
             for v in seeded_venues:
                 self.venues[v.id] = v
+
+            if not self._demo_data:
+                return
 
             # Default interactive user ("You"): location_sharing_enabled MUST default to False!
             seeded_users = [
@@ -774,8 +826,9 @@ class InMemoryStore:
         )
 
     def list_public_venues(self, sport: str | None = None, now: datetime | None = None) -> list[PublicVenue]:
-        with self._lock:
+        with self._access():
             norm_sport = normalize_sport(sport) if sport else None
+            self._prune_expired_checkins(now or datetime.now(UTC))
             results: list[PublicVenue] = []
             for venue in self.venues.values():
                 if norm_sport and norm_sport not in venue.supported_sports:
@@ -800,15 +853,64 @@ class InMemoryStore:
             return results
 
     def get_venue_occupancy(self, venue_id: str, now: datetime | None = None) -> VenueOccupancyResponse:
-        with self._lock:
+        with self._access():
             venue = self.venues.get(venue_id)
             if venue is None:
                 raise KeyNotFoundError(f"Venue '{venue_id}' not found")
+            self._prune_expired_checkins(now or datetime.now(UTC))
             return compute_venue_occupancy(venue, self.checkins.values(), now=now)
 
+    def _prune_expired_checkins(self, now: datetime) -> None:
+        """Called under the store lock on startup and when reading or writing occupancy."""
+        cutoff = ensure_utc(now) - CHECKIN_TTL
+        expired = [
+            record for record in self.checkins.values()
+            if ensure_utc(record.checked_in_at) <= cutoff
+        ]
+        if expired:
+            self._database.executemany(
+                "DELETE FROM active_checkins WHERE user_id = ?",
+                ((record.user_id,) for record in expired),
+            )
+            for record in expired:
+                del self.checkins[record.id]
+
+    def _forget_checkins(self, user_id: str) -> None:
+        for record in list(self.checkins.values()):
+            if record.user_id == user_id:
+                del self.checkins[record.id]
+
+    @staticmethod
+    def _checkin_response(record: VenueCheckIn) -> CheckInResponse:
+        return CheckInResponse(
+            id=record.id,
+            venue_id=record.venue_id,
+            sport=record.sport,
+            activity_plan=record.activity_plan,
+            checked_in_at=record.checked_in_at,
+            expires_at=checkin_expires_at(record.checked_in_at),
+            checked_out_at=record.checked_out_at,
+            active=record.checked_out_at is None,
+        )
+
+    def get_active_checkin(
+        self, user_id: str, now: datetime | None = None
+    ) -> CheckInResponse | None:
+        with self._access():
+            user = self.users.get(user_id)
+            if user is None:
+                raise KeyNotFoundError(f"User '{user_id}' not found")
+            ref_now = now or datetime.now(UTC)
+            self._prune_expired_checkins(ref_now)
+            if user.location_sharing_enabled:
+                for record in self.checkins.values():
+                    if record.user_id == user_id and is_checkin_active(record, now=ref_now):
+                        return self._checkin_response(record)
+            return None
+
     def create_checkin(self, payload: CheckInCreate, now: datetime | None = None) -> CheckInResponse:
-        with self._lock:
-            ref_now = now or datetime.now(timezone.utc)
+        with self._access():
+            ref_now = now or datetime.now(UTC)
             venue = self.venues.get(payload.venue_id)
             if venue is None:
                 raise KeyNotFoundError(f"Venue '{payload.venue_id}' not found")
@@ -842,11 +944,7 @@ class InMemoryStore:
                     "Opt in to live venue sharing before checking in."
                 )
 
-            # Prevent duplicate simultaneous active check-ins by the same user
-            for existing in self.checkins.values():
-                if existing.user_id == payload.user_id and is_checkin_active(existing, now=ref_now):
-                    existing.checked_out_at = ref_now
-
+            self._prune_expired_checkins(ref_now)
             checkin_id = f"chk_{uuid.uuid4().hex[:10]}"
             record = VenueCheckIn(
                 id=checkin_id,
@@ -856,54 +954,56 @@ class InMemoryStore:
                 activity_plan=payload.activity_plan,
                 checked_in_at=ref_now,
             )
-            self.checkins[checkin_id] = record
-            return CheckInResponse(
-                id=record.id,
-                venue_id=record.venue_id,
-                sport=record.sport,
-                activity_plan=record.activity_plan,
-                checked_in_at=record.checked_in_at,
-                expires_at=checkin_expires_at(record.checked_in_at, CHECKIN_TTL_MINUTES),
-                checked_out_at=None,
-                active=True,
+            # One row per player. Moving venues replaces the previous location.
+            self._database.execute(
+                """INSERT INTO active_checkins (user_id, payload) VALUES (?, ?)
+                   ON CONFLICT(user_id) DO UPDATE SET payload = excluded.payload""",
+                (record.user_id, record.model_dump_json()),
             )
+            self._forget_checkins(payload.user_id)
+            self.checkins[checkin_id] = record
+            return self._checkin_response(record)
 
-    def checkout(self, checkin_id: str, now: datetime | None = None) -> CheckInResponse:
-        with self._lock:
-            ref_now = now or datetime.now(timezone.utc)
+    def checkout(
+        self,
+        checkin_id: str,
+        now: datetime | None = None,
+        *,
+        user_id: str | None = None,
+    ) -> CheckInResponse:
+        with self._access():
+            ref_now = now or datetime.now(UTC)
+            self._prune_expired_checkins(ref_now)
             record = self.checkins.get(checkin_id)
-            if record is None:
+            if record is None or (user_id is not None and record.user_id != user_id):
                 raise KeyNotFoundError(f"Check-in '{checkin_id}' not found")
             if record.checked_out_at is None:
+                self._database.execute(
+                    "DELETE FROM active_checkins WHERE user_id = ?", (record.user_id,)
+                )
+                # Only keep an in-memory receipt until the original TTL for retrying DELETE.
                 record.checked_out_at = ref_now
-            return CheckInResponse(
-                id=record.id,
-                venue_id=record.venue_id,
-                sport=record.sport,
-                activity_plan=record.activity_plan,
-                checked_in_at=record.checked_in_at,
-                expires_at=checkin_expires_at(record.checked_in_at, CHECKIN_TTL_MINUTES),
-                checked_out_at=record.checked_out_at,
-                active=False,
-            )
+            return self._checkin_response(record)
 
     # --- User & Preferences Operations ---
 
     def list_public_users(self) -> list[PublicUserProfile]:
-        with self._lock:
+        with self._access():
             return [PublicUserProfile.from_user(u) for u in self.users.values()]
 
     def get_public_user(self, user_id: str) -> PublicUserProfile:
-        with self._lock:
+        with self._access():
             user = self.users.get(user_id)
             if user is None:
                 raise KeyNotFoundError(f"User '{user_id}' not found")
             return PublicUserProfile.from_user(user)
 
     def create_user(self, payload: UserCreateRequest) -> PublicUserProfile:
-        with self._lock:
-            self._validate_preferences(payload.preferences)
+        with self._access():
             uid = payload.id or f"u_{uuid.uuid4().hex[:8]}"
+            if uid in self.users:
+                raise DuplicateUserError("A profile with this ID already exists")
+            self._validate_preferences(payload.preferences)
             profile = UserProfile(
                 id=uid,
                 display_name=payload.display_name,
@@ -916,12 +1016,21 @@ class InMemoryStore:
                 lat=payload.lat,
                 lng=payload.lng,
             )
+            # Registration must never upsert. The unique key also protects against
+            # a second registration that committed after the in-memory check.
+            result = self._database.execute(
+                "INSERT INTO users (id, payload) VALUES (?, ?) ON CONFLICT(id) DO NOTHING",
+                (uid, profile.model_dump_json()),
+            )
+            if not result.rowcount:
+                raise DuplicateUserError("A profile with this ID already exists")
+            self._database.execute("DELETE FROM active_checkins WHERE user_id = ?", (uid,))
+            self._forget_checkins(uid)
             self.users[uid] = profile
-            self._persist_user(profile)
             return PublicUserProfile.from_user(profile)
 
     def update_user_preferences(self, user_id: str, payload: UserPreferencesUpdate) -> PublicUserProfile:
-        with self._lock:
+        with self._access():
             user = self.users.get(user_id)
             if user is None:
                 raise KeyNotFoundError(f"User '{user_id}' not found")
@@ -940,11 +1049,13 @@ class InMemoryStore:
 
     # --- Candidate Pool & Partner Matching ---
 
-    def _build_store_candidates(self) -> list[tuple[MatchCandidate, UserProfile]]:
-        pairs: list[tuple[MatchCandidate, UserProfile]] = []
+    def _build_store_candidates(self, request: MatchRequest) -> Iterator[tuple[MatchCandidate, UserProfile]]:
+        """Avoid constructing and validating models for unrelated sports and days."""
         for user in self.users.values():
+            if user.id == request.requester_id:
+                continue
             for pref in user.preferences:
-                if not pref.window:
+                if not pref.window or pref.sport != request.sport or pref.day_of_week != request.day_of_week:
                     continue
                 cand = MatchCandidate(
                     candidate_id=user.id,
@@ -958,15 +1069,14 @@ class InMemoryStore:
                     training_plan=pref.training_plan,
                     home_area=user.home_area,
                 )
-                pairs.append((cand, user))
-        return pairs
+                yield cand, user
 
     def find_matches(self, request: MatchRequest) -> list[MatchItem]:
-        with self._lock:
+        with self._access():
             self._validate_match_request(request)
             if request.candidates is not None:
                 return search_matches(request, request.candidates, venues_by_id=self.venues)
-            candidates = [cand for cand, _ in self._build_store_candidates()]
+            candidates = (cand for cand, _ in self._build_store_candidates(request))
             # Deduplicate best match per user_id if a user has multiple preference entries for same sport
             raw_items = search_matches(request, candidates, venues_by_id=self.venues)
             seen: set[str] = set()
@@ -978,13 +1088,13 @@ class InMemoryStore:
             return deduped
 
     def discover_enriched_matches(self, request: MatchRequest) -> list[EnrichedMatchItem]:
-        with self._lock:
+        with self._access():
             self._validate_match_request(request)
             requester = self.users.get(request.requester_id) if request.requester_id else None
             network_set = set(requester.network_user_ids) if requester else set()
 
             best_by_user: dict[str, EnrichedMatchItem] = {}
-            for cand, user in self._build_store_candidates():
+            for cand, user in self._build_store_candidates(request):
                 ev = evaluate_candidate(request, cand, venues_by_id=self.venues)
                 if ev.excluded or ev.score <= 0:
                     continue
@@ -1006,7 +1116,9 @@ class InMemoryStore:
                     in_network=user.id in network_set,
                 )
                 prior = best_by_user.get(user.id)
-                if prior is None or enriched.score > prior.score:
+                if prior is None or (enriched.score, enriched.overlap_minutes) > (
+                    prior.score, prior.overlap_minutes
+                ):
                     best_by_user[user.id] = enriched
 
             ranked = list(best_by_user.values())
@@ -1016,7 +1128,7 @@ class InMemoryStore:
     # --- Team Sessions & Buddy Network ---
 
     def list_sessions(self, sport: str | None = None) -> list[TeamSession]:
-        with self._lock:
+        with self._access():
             norm_sport = normalize_sport(sport) if sport else None
             items = [
                 s for s in self.sessions.values() if norm_sport is None or s.sport == norm_sport
@@ -1024,7 +1136,7 @@ class InMemoryStore:
             return items
 
     def create_session(self, payload: TeamSessionCreate) -> TeamSession:
-        with self._lock:
+        with self._access():
             venue = self.venues.get(payload.venue_id)
             if venue is None:
                 raise KeyNotFoundError(f"Venue '{payload.venue_id}' not found")
@@ -1033,6 +1145,9 @@ class InMemoryStore:
                     f"Venue '{venue.id}' does not support '{payload.sport}'"
                 )
             self._validate_venue_window(venue, payload.day_of_week, payload.window)
+            session_format = payload.format.strip().lower()
+            if session_format != "open" and session_format not in SPORT_CATALOG[payload.sport]["formats"]:
+                raise ValueError(f"Choose a valid format for {payload.sport}")
             host = self.users.get(payload.host_user_id)
             host_name = host.display_name if host else payload.host_user_id
             sid = f"ses_{uuid.uuid4().hex[:8]}"
@@ -1040,7 +1155,7 @@ class InMemoryStore:
                 id=sid,
                 title=payload.title,
                 sport=payload.sport,
-                format=payload.format,
+                format=session_format,
                 training_plan=payload.training_plan,
                 venue_id=venue.id,
                 venue_name=venue.name,
@@ -1059,7 +1174,7 @@ class InMemoryStore:
             return session
 
     def join_session(self, session_id: str, user_id: str) -> TeamSession:
-        with self._lock:
+        with self._access():
             session = self.sessions.get(session_id)
             if session is None:
                 raise KeyNotFoundError(f"Session '{session_id}' not found")
@@ -1075,7 +1190,7 @@ class InMemoryStore:
             return session
 
     def leave_session(self, session_id: str, user_id: str) -> TeamSession:
-        with self._lock:
+        with self._access():
             session = self.sessions.get(session_id)
             if session is None:
                 raise KeyNotFoundError(f"Session '{session_id}' not found")
@@ -1088,7 +1203,7 @@ class InMemoryStore:
             return session
 
     def connect_buddies(self, user_id: str, buddy_id: str) -> PublicUserProfile:
-        with self._lock:
+        with self._access():
             if user_id == buddy_id:
                 raise ValueError("Cannot add yourself as a buddy connection")
             user = self.users.get(user_id)
@@ -1105,16 +1220,15 @@ class InMemoryStore:
             self._persist_user(buddy)
             self._database.executemany(
                 """
-                INSERT OR IGNORE INTO buddy_connections (user_id, buddy_id)
-                VALUES (?, ?)
+                INSERT INTO buddy_connections (user_id, buddy_id)
+                VALUES (?, ?) ON CONFLICT DO NOTHING
                 """,
                 ((user_id, buddy_id), (buddy_id, user_id)),
             )
-            self._database.commit()
             return PublicUserProfile.from_user(user)
 
     def list_user_connections(self, user_id: str) -> list[PublicUserProfile]:
-        with self._lock:
+        with self._access():
             user = self.users.get(user_id)
             if user is None:
                 raise KeyNotFoundError(f"User '{user_id}' not found")
@@ -1123,9 +1237,3 @@ class InMemoryStore:
                 for bid in user.network_user_ids
                 if bid in self.users
             ]
-
-
-store = InMemoryStore(
-    seed=True,
-    database_path=Path(__file__).resolve().parent.parent / "sports_buddy.db",
-)

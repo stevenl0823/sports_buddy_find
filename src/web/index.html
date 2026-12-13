@@ -17,14 +17,14 @@
       <p class="auth-eyebrow">Rally &amp; Rep</p>
       <h2 id="auth-heading">Welcome to your sports community</h2>
       <p class="auth-description">
-        Sign in with Google to confirm your identity, or continue as a guest to explore the demo.
+        Sign in to save your preferences and meet other players, or explore sample data as a guest.
       </p>
       <button type="button" class="google-sign-in-btn" id="google-sign-in-btn" disabled>
         <span class="google-g" aria-hidden="true">G</span>
         <span>Continue with Google</span>
       </button>
       <p class="auth-status" id="auth-status" role="status" aria-live="polite">
-        Google sign-in needs Firebase configuration.
+        Checking account availability…
       </p>
       <div class="auth-divider"><span>or</span></div>
       <button type="button" class="btn-secondary auth-guest-btn" id="continue-as-guest">
@@ -32,7 +32,7 @@
       </button>
       <p class="auth-privacy-note">
         Google handles authentication on its own sign-in page. Rally &amp; Rep never asks for or stores your Google password.
-        This hosted demo uses shared sample sports data; signing in currently confirms identity only and does not create a private sports profile.
+        When signed in, your first name and sports availability are visible to matching players. Venue check-ins are optional and count toward totals for up to 90 minutes.
       </p>
     </div>
   </section>
@@ -282,7 +282,7 @@
               <div class="field-row">
                 <div class="field-group">
                   <label for="host-format" id="label-host-format">Format</label>
-                  <input type="text" id="host-format" value="5v5" required />
+                  <select id="host-format" required></select>
                 </div>
                 <div class="field-group">
                   <label for="host-max-players" id="label-host-spots">Total Spots Needed</label>
@@ -329,7 +329,7 @@
   </div>
 
   <!-- FLOATING IN-APP ASSISTANT CHATBOT -->
-  <aside class="chatbot-widget" id="chatbot-widget" aria-label="In-App Sports Assistant">
+  <aside class="chatbot-widget" hidden id="chatbot-widget" aria-label="In-App Sports Assistant">
     <div class="chatbot-panel" id="chatbot-panel" role="dialog" aria-labelledby="chatbot-title" hidden>
       <div class="chatbot-header">
         <div class="chatbot-header-copy">
@@ -368,6 +368,7 @@
     </button>
   </aside>
 
+  <script src="/static/runtime.js"></script>
   <script src="/static/auth-config.js"></script>
   <script src="/static/i18n.js"></script>
   <script src="/static/standalone_engine.js"></script>

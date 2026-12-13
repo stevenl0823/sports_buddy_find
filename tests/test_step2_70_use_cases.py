@@ -20,11 +20,11 @@ import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
 
 import uvicorn
+from playwright.sync_api import Browser, Playwright, sync_playwright
 
 from src.api.routes import get_store
 from src.main import create_app
@@ -40,15 +40,9 @@ from src.services.matcher import evaluate_candidate, search_matches
 from src.services.occupancy import compute_venue_occupancy
 from src.store import InMemoryStore, SessionCapacityError
 from tests.asgi_client import ASGITestClient
+from tests.browser import open_guest
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "src" / "web"
-
-try:
-    from playwright.sync_api import sync_playwright
-
-    HAS_PLAYWRIGHT = True
-except Exception:  # pragma: no cover
-    HAS_PLAYWRIGHT = False
 
 
 def hsl_to_relative_luminance(h_deg: float, s_pct: float, l_pct: float) -> float:
@@ -72,8 +66,8 @@ class LiveBrowserHarness:
     server: uvicorn.Server | None = None
     thread: threading.Thread | None = None
     base_url: str = ""
-    pw: Any = None
-    browser: Any = None
+    pw: Playwright | None = None
+    browser: Browser | None = None
     repo: InMemoryStore | None = None
 
     @classmethod
@@ -100,12 +94,8 @@ class LiveBrowserHarness:
                 break
             time.sleep(0.05)
 
-        if HAS_PLAYWRIGHT:
-            try:
-                cls.pw = sync_playwright().start()
-                cls.browser = cls.pw.chromium.launch()
-            except Exception:
-                cls.browser = None
+        cls.pw = sync_playwright().start()
+        cls.browser = cls.pw.chromium.launch()
 
     @classmethod
     def stop(cls) -> None:
@@ -120,10 +110,17 @@ class LiveBrowserHarness:
             if cls.thread is not None:
                 cls.thread.join(timeout=3.0)
             cls.server = None
+        if cls.repo is not None:
+            cls.repo.close()
+            cls.repo = None
 
 
 def setUpModule() -> None:
-    LiveBrowserHarness.start()
+    try:
+        LiveBrowserHarness.start()
+    except Exception:
+        LiveBrowserHarness.stop()
+        raise
 
 
 def tearDownModule() -> None:
@@ -275,7 +272,7 @@ class TestCategory1AppFunctionality(unittest.TestCase):
 
 class TestCategory2FunctionalAccuracy(unittest.TestCase):
     def setUp(self) -> None:
-        self.ref_now = datetime(2026, 12, 5, 18, 0, 0, tzinfo=timezone.utc)
+        self.ref_now = datetime(2026, 12, 5, 18, 0, 0, tzinfo=UTC)
 
     def test_UC_ACC_01_reference_example_1_exact_score_88(self) -> None:
         req = MatchRequest(sport="basketball", skill=3, format="5v5", window="18:00-20:00", venue="court_01")
@@ -447,18 +444,14 @@ class TestCategory3UserExperience(unittest.TestCase):
         self.assertEqual(r_short.format, r_long.format)
 
     def test_UC_UX_03_sport_pill_prefills_saved_user_preferences(self) -> None:
-        if LiveBrowserHarness.browser is not None:
-            page = LiveBrowserHarness.browser.new_page()
-            try:
-                page.goto(LiveBrowserHarness.base_url, wait_until="networkidle")
-                page.click("#sport-pill-workout")
-                self.assertEqual(page.input_value("#input-sport"), "workout")
-                self.assertEqual(page.input_value("#input-training-plan"), "leg_day")
-            finally:
-                page.close()
-        else:
-            js_src = (WEB_DIR / "app.js").read_text(encoding="utf-8")
-            self.assertIn("syncFormWithSport", js_src)
+        page = LiveBrowserHarness.browser.new_page()
+        try:
+            open_guest(page, LiveBrowserHarness.base_url)
+            page.click("#sport-pill-workout")
+            self.assertEqual(page.input_value("#input-sport"), "workout")
+            self.assertEqual(page.input_value("#input-training-plan"), "leg_day")
+        finally:
+            page.close()
 
     def test_UC_UX_04_actionable_consent_error_message(self) -> None:
         res = self.client.post(
@@ -469,100 +462,78 @@ class TestCategory3UserExperience(unittest.TestCase):
         self.assertIn("Opt in to live venue sharing", res.json()["detail"])
 
     def test_UC_UX_05_workspace_tab_navigation_updates_aria_and_panels(self) -> None:
-        if LiveBrowserHarness.browser is not None:
-            page = LiveBrowserHarness.browser.new_page()
-            try:
-                page.goto(LiveBrowserHarness.base_url, wait_until="networkidle")
-                page.click("#tab-btn-occupancy")
-                self.assertEqual(page.get_attribute("#tab-btn-occupancy", "aria-selected"), "true")
-                self.assertTrue(page.is_visible("#panel-occupancy"))
-                self.assertFalse(page.is_visible("#panel-matcher"))
-            finally:
-                page.close()
-        else:
-            html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
-            self.assertIn('aria-controls="panel-occupancy"', html)
+        page = LiveBrowserHarness.browser.new_page()
+        try:
+            open_guest(page, LiveBrowserHarness.base_url)
+            page.click("#tab-btn-occupancy")
+            self.assertEqual(page.get_attribute("#tab-btn-occupancy", "aria-selected"), "true")
+            self.assertTrue(page.is_visible("#panel-occupancy"))
+            self.assertFalse(page.is_visible("#panel-matcher"))
+        finally:
+            page.close()
 
     def test_UC_UX_06_skill_tier_buttons_update_guidance_caption(self) -> None:
-        if LiveBrowserHarness.browser is not None:
-            page = LiveBrowserHarness.browser.new_page()
-            try:
-                page.goto(LiveBrowserHarness.base_url, wait_until="networkidle")
-                page.click("#skill-btn-5")
-                caption = page.text_content("#skill-tier-caption") or ""
-                self.assertIn("Tier 5", caption)
-            finally:
-                page.close()
-        else:
-            i18n_src = (WEB_DIR / "i18n.js").read_text(encoding="utf-8")
-            self.assertIn("Tier 5 — Competitive", i18n_src)
+        page = LiveBrowserHarness.browser.new_page()
+        try:
+            open_guest(page, LiveBrowserHarness.base_url)
+            page.click("#skill-btn-5")
+            caption = page.text_content("#skill-tier-caption") or ""
+            self.assertIn("Tier 5", caption)
+        finally:
+            page.close()
 
     def test_UC_UX_07_empty_state_rendered_when_zero_matches_found(self) -> None:
-        if LiveBrowserHarness.browser is not None:
-            page = LiveBrowserHarness.browser.new_page()
-            try:
-                page.goto(LiveBrowserHarness.base_url, wait_until="networkidle")
-                page.fill("#input-start-time", "23:00")
-                page.fill("#input-end-time", "23:45")
-                page.click("#btn-find-matches")
-                page.wait_for_selector(".empty-state")
-                self.assertIn("No overlapping partners", page.text_content("#match-results-list") or "")
-            finally:
-                page.close()
-                LiveBrowserHarness.repo.reset_to_seed()
-        else:
-            i18n_src = (WEB_DIR / "i18n.js").read_text(encoding="utf-8")
-            self.assertIn("No overlapping partners", i18n_src)
+        page = LiveBrowserHarness.browser.new_page()
+        try:
+            open_guest(page, LiveBrowserHarness.base_url)
+            page.select_option("#input-venue", "")
+            page.fill("#input-start-time", "23:00")
+            page.fill("#input-end-time", "23:45")
+            page.click("#btn-find-matches")
+            page.wait_for_selector("#match-results-list .empty-state")
+            self.assertIn("No overlapping partners", page.text_content("#match-results-list") or "")
+        finally:
+            page.close()
+            LiveBrowserHarness.repo.reset_to_seed()
 
     def test_UC_UX_08_dismissible_toast_banner_feedback(self) -> None:
-        if LiveBrowserHarness.browser is not None:
-            page = LiveBrowserHarness.browser.new_page()
-            try:
-                page.goto(LiveBrowserHarness.base_url, wait_until="networkidle")
-                page.click("#btn-find-matches")
-                page.wait_for_selector("#toast-banner:not([hidden])")
-                page.click("#toast-close-btn")
-                self.assertFalse(page.is_visible("#toast-banner"))
-            finally:
-                page.close()
-                LiveBrowserHarness.repo.reset_to_seed()
-        else:
-            html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
-            self.assertIn("toast-close-btn", html)
+        page = LiveBrowserHarness.browser.new_page()
+        try:
+            open_guest(page, LiveBrowserHarness.base_url)
+            page.click("#btn-find-matches")
+            page.wait_for_selector("#toast-banner:not([hidden])")
+            page.click("#toast-close-btn")
+            self.assertFalse(page.is_visible("#toast-banner"))
+        finally:
+            page.close()
+            LiveBrowserHarness.repo.reset_to_seed()
 
     def test_UC_UX_09_venue_filter_toggles_sport_vs_all_venues(self) -> None:
-        if LiveBrowserHarness.browser is not None:
-            page = LiveBrowserHarness.browser.new_page()
-            try:
-                page.goto(LiveBrowserHarness.base_url, wait_until="networkidle")
-                page.click("#tab-btn-occupancy")
-                filtered_count = page.locator("#venues-grid .venue-card").count()
-                page.click("#btn-show-all-venues")
-                all_count = page.locator("#venues-grid .venue-card").count()
-                self.assertEqual(all_count, 36)
-                self.assertGreater(all_count, filtered_count)
-            finally:
-                page.close()
-        else:
-            self.assertEqual(len(self.client.get("/venues").json()), 36)
+        page = LiveBrowserHarness.browser.new_page()
+        try:
+            open_guest(page, LiveBrowserHarness.base_url)
+            page.click("#tab-btn-occupancy")
+            filtered_count = page.locator("#venues-grid .venue-card").count()
+            page.click("#btn-show-all-venues")
+            all_count = page.locator("#venues-grid .venue-card").count()
+            self.assertEqual(all_count, 36)
+            self.assertGreater(all_count, filtered_count)
+        finally:
+            page.close()
 
     def test_UC_UX_10_connect_button_transitions_to_in_network_state(self) -> None:
-        if LiveBrowserHarness.browser is not None:
+        LiveBrowserHarness.repo.reset_to_seed()
+        page = LiveBrowserHarness.browser.new_page()
+        try:
+            open_guest(page, LiveBrowserHarness.base_url)
+            connect_btn = page.locator("#match-card-u_devon .js-connect-btn")
+            self.assertEqual(connect_btn.count(), 1)
+            connect_btn.click()
+            page.wait_for_selector("#match-card-u_devon .is-connected")
+            self.assertIn("In Network", page.text_content("#match-card-u_devon") or "")
+        finally:
+            page.close()
             LiveBrowserHarness.repo.reset_to_seed()
-            page = LiveBrowserHarness.browser.new_page()
-            try:
-                page.goto(LiveBrowserHarness.base_url, wait_until="networkidle")
-                connect_btn = page.locator("#match-card-u_devon .js-connect-btn")
-                self.assertEqual(connect_btn.count(), 1)
-                connect_btn.click()
-                page.wait_for_selector("#match-card-u_devon .is-connected")
-                self.assertIn("In Network", page.text_content("#match-card-u_devon") or "")
-            finally:
-                page.close()
-                LiveBrowserHarness.repo.reset_to_seed()
-        else:
-            js_src = (WEB_DIR / "app.js").read_text(encoding="utf-8")
-            self.assertIn("is-connected", js_src)
 
 
 # ============================================================================
@@ -657,8 +628,8 @@ class TestCategory4OutputQuality(unittest.TestCase):
     def test_UC_OUT_09_checkin_utc_iso_timestamps_and_90m_delta(self) -> None:
         self.client.patch("/users/u_me/preferences", json_body={"location_sharing_enabled": True})
         chk = self.client.post("/checkins", json_body={"venue_id": "court_01", "user_id": "u_me", "sport": "basketball"}).json()
-        t_in = datetime.fromisoformat(chk["checked_in_at"].replace("Z", "+00:00"))
-        t_exp = datetime.fromisoformat(chk["expires_at"].replace("Z", "+00:00"))
+        t_in = datetime.fromisoformat(chk["checked_in_at"])
+        t_exp = datetime.fromisoformat(chk["expires_at"])
         self.assertEqual(int((t_exp - t_in).total_seconds()), 90 * 60)
 
     def test_UC_OUT_10_semantic_html_seo_and_landmark_metadata(self) -> None:
@@ -737,7 +708,7 @@ class TestCategory5Reliability(unittest.TestCase):
             user_id="u1",
             checked_in_at=datetime(2026, 12, 5, 17, 30, 0),  # naive
         )
-        aware_now = datetime(2026, 12, 5, 18, 0, 0, tzinfo=timezone.utc)
+        aware_now = datetime(2026, 12, 5, 18, 0, 0, tzinfo=UTC)
         occ = compute_venue_occupancy(venue, [naive_chk], now=aware_now)
         self.assertEqual(occ.active_count, 1)
 
@@ -767,7 +738,7 @@ class TestCategory5Reliability(unittest.TestCase):
         self.assertEqual(self.client.post("/sessions/no_such_ses/join", json_body={"user_id": "u_me"}).status_code, 404)
 
     def test_UC_REL_08_future_clock_skew_checkin_not_counted_prematurely(self) -> None:
-        now = datetime(2026, 12, 5, 18, 0, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 12, 5, 18, 0, 0, tzinfo=UTC)
         venue = Venue(id="v_fut", name="Future Court", capacity=10)
         future_chk = VenueCheckIn(
             id="cfut",
@@ -817,65 +788,49 @@ class TestCategory6Responsiveness(unittest.TestCase):
         self.client = ASGITestClient(app)
 
     def test_UC_RESP_01_mobile_viewport_375x812_zero_horizontal_overflow(self) -> None:
-        if LiveBrowserHarness.browser is not None:
-            page = LiveBrowserHarness.browser.new_page(viewport={"width": 375, "height": 812})
-            try:
-                page.goto(LiveBrowserHarness.base_url, wait_until="networkidle")
-                overflow = page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-                self.assertTrue(overflow, "Mobile viewport must not overflow horizontally")
-            finally:
-                page.close()
-        else:
-            css = (WEB_DIR / "styles.css").read_text(encoding="utf-8")
-            self.assertIn("@media (max-width: 620px)", css)
+        page = LiveBrowserHarness.browser.new_page(viewport={"width": 375, "height": 812})
+        try:
+            open_guest(page, LiveBrowserHarness.base_url)
+            overflow = page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            self.assertTrue(overflow, "Mobile viewport must not overflow horizontally")
+        finally:
+            page.close()
 
     def test_UC_RESP_02_tablet_viewport_768x1024_collapses_grid_to_single_column(self) -> None:
-        if LiveBrowserHarness.browser is not None:
-            page = LiveBrowserHarness.browser.new_page(viewport={"width": 768, "height": 1024})
-            try:
-                page.goto(LiveBrowserHarness.base_url, wait_until="networkidle")
-                cols = page.eval_on_selector(
-                    ".matcher-grid",
-                    "el => getComputedStyle(el).gridTemplateColumns.split(' ').length",
-                )
-                self.assertEqual(cols, 1)
-            finally:
-                page.close()
-        else:
-            css = (WEB_DIR / "styles.css").read_text(encoding="utf-8")
-            self.assertIn("@media (max-width: 920px)", css)
+        page = LiveBrowserHarness.browser.new_page(viewport={"width": 768, "height": 1024})
+        try:
+            open_guest(page, LiveBrowserHarness.base_url)
+            cols = page.eval_on_selector(
+                ".matcher-grid",
+                "el => getComputedStyle(el).gridTemplateColumns.split(' ').length",
+            )
+            self.assertEqual(cols, 1)
+        finally:
+            page.close()
 
     def test_UC_RESP_03_desktop_viewport_1280x800_renders_two_column_workspace(self) -> None:
-        if LiveBrowserHarness.browser is not None:
-            page = LiveBrowserHarness.browser.new_page(viewport={"width": 1280, "height": 800})
-            try:
-                page.goto(LiveBrowserHarness.base_url, wait_until="networkidle")
-                cols = page.eval_on_selector(
-                    ".matcher-grid",
-                    "el => getComputedStyle(el).gridTemplateColumns.split(' ').length",
-                )
-                self.assertEqual(cols, 2)
-            finally:
-                page.close()
-        else:
-            css = (WEB_DIR / "styles.css").read_text(encoding="utf-8")
-            self.assertIn("grid-template-columns: minmax(300px, 370px) 1fr", css)
+        page = LiveBrowserHarness.browser.new_page(viewport={"width": 1280, "height": 800})
+        try:
+            open_guest(page, LiveBrowserHarness.base_url)
+            cols = page.eval_on_selector(
+                ".matcher-grid",
+                "el => getComputedStyle(el).gridTemplateColumns.split(' ').length",
+            )
+            self.assertEqual(cols, 2)
+        finally:
+            page.close()
 
     def test_UC_RESP_04_small_mobile_stacks_match_cards_and_time_inputs(self) -> None:
-        if LiveBrowserHarness.browser is not None:
-            page = LiveBrowserHarness.browser.new_page(viewport={"width": 375, "height": 812})
-            try:
-                page.goto(LiveBrowserHarness.base_url, wait_until="networkidle")
-                field_cols = page.eval_on_selector(
-                    ".field-row",
-                    "el => getComputedStyle(el).gridTemplateColumns.split(' ').length",
-                )
-                self.assertEqual(field_cols, 1)
-            finally:
-                page.close()
-        else:
-            css = (WEB_DIR / "styles.css").read_text(encoding="utf-8")
-            self.assertIn(".field-row", css)
+        page = LiveBrowserHarness.browser.new_page(viewport={"width": 375, "height": 812})
+        try:
+            open_guest(page, LiveBrowserHarness.base_url)
+            field_cols = page.eval_on_selector(
+                ".field-row",
+                "el => getComputedStyle(el).gridTemplateColumns.split(' ').length",
+            )
+            self.assertEqual(field_cols, 1)
+        finally:
+            page.close()
 
     def test_UC_RESP_05_occupancy_endpoint_sub_25ms_response(self) -> None:
         self.client.get("/venues/court_01/occupancy")  # warm up ASGI router
@@ -914,44 +869,39 @@ class TestCategory6Responsiveness(unittest.TestCase):
         self.assertLess(elapsed_ms, 50.0)
 
     def test_UC_RESP_08_sport_pill_switch_updates_dom_under_250ms(self) -> None:
-        if LiveBrowserHarness.browser is not None:
-            page = LiveBrowserHarness.browser.new_page()
-            try:
-                page.goto(LiveBrowserHarness.base_url, wait_until="networkidle")
-                t0 = time.perf_counter()
-                page.click("#sport-pill-pickleball")
-                page.wait_for_function(
-                    "document.getElementById('match-results-heading').textContent.includes('Pickleball')"
-                )
-                elapsed_ms = (time.perf_counter() - t0) * 1000.0
-                self.assertLess(elapsed_ms, 250.0)
-            finally:
-                page.close()
-        else:
-            self.assertTrue(True)
+        page = LiveBrowserHarness.browser.new_page()
+        try:
+            open_guest(page, LiveBrowserHarness.base_url)
+            t0 = time.perf_counter()
+            page.click("#sport-pill-pickleball")
+            page.wait_for_function(
+                "document.getElementById('match-results-heading').textContent.includes('Pickleball')"
+            )
+            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            self.assertLess(elapsed_ms, 250.0)
+        finally:
+            page.close()
 
     def test_UC_RESP_09_live_checkin_checkout_dom_refresh_under_300ms(self) -> None:
-        if LiveBrowserHarness.browser is not None:
+        LiveBrowserHarness.repo.reset_to_seed()
+        page = LiveBrowserHarness.browser.new_page()
+        try:
+            open_guest(page, LiveBrowserHarness.base_url)
+            page.click("#tab-btn-occupancy")
+            page.click("#toggle-location-consent")
+            page.wait_for_function(
+                "document.getElementById('consent-status-label').textContent.includes('Opted In')"
+            )
+            t0 = time.perf_counter()
+            page.click("#btn-checkin-court_01")
+            page.wait_for_selector("#btn-checkout-court_01")
+            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            self.assertLess(elapsed_ms, 300.0)
+            page.click("#btn-checkout-court_01")
+            page.wait_for_selector("#btn-checkin-court_01")
+        finally:
+            page.close()
             LiveBrowserHarness.repo.reset_to_seed()
-            page = LiveBrowserHarness.browser.new_page()
-            try:
-                page.goto(LiveBrowserHarness.base_url, wait_until="networkidle")
-                page.click("#tab-btn-occupancy")
-                page.click("#toggle-location-consent")
-                page.wait_for_function(
-                    "document.getElementById('consent-status-label').textContent.includes('Opted In')"
-                )
-                t0 = time.perf_counter()
-                page.click("#btn-checkin-court_01")
-                page.wait_for_selector("#btn-checkout-court_01")
-                elapsed_ms = (time.perf_counter() - t0) * 1000.0
-                self.assertLess(elapsed_ms, 300.0)
-                page.click("#btn-checkout-court_01")
-            finally:
-                page.close()
-                LiveBrowserHarness.repo.reset_to_seed()
-        else:
-            self.assertTrue(True)
 
     def test_UC_RESP_10_zero_external_blocking_requests_fast_initial_load(self) -> None:
         html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
@@ -970,37 +920,32 @@ class TestCategory7VisualizationQuality(unittest.TestCase):
         self.assertIn("--status-quiet-fg", css)
         self.assertIn("--status-moderate-fg", css)
         self.assertIn("--status-peak-fg", css)
-        if LiveBrowserHarness.browser is not None:
-            page = LiveBrowserHarness.browser.new_page()
-            try:
-                page.goto(LiveBrowserHarness.base_url, wait_until="networkidle")
-                page.click("#tab-btn-occupancy")
-                page.click("#btn-show-all-venues")
-                colors = page.evaluate(
-                    """() => {
-                        const q = document.querySelector('.status-badge.status-QUIET');
-                        const m = document.querySelector('.status-badge.status-MODERATE');
-                        const p = document.querySelector('.status-badge.status-PEAK');
-                        return [getComputedStyle(q).backgroundColor, getComputedStyle(m).backgroundColor, getComputedStyle(p).backgroundColor];
-                    }"""
-                )
-                self.assertEqual(len(set(colors)), 3)
-            finally:
-                page.close()
+        page = LiveBrowserHarness.browser.new_page()
+        try:
+            open_guest(page, LiveBrowserHarness.base_url)
+            page.click("#tab-btn-occupancy")
+            page.click("#btn-show-all-venues")
+            colors = page.evaluate(
+                """() => {
+                    const q = document.querySelector('.status-badge.status-QUIET');
+                    const m = document.querySelector('.status-badge.status-MODERATE');
+                    const p = document.querySelector('.status-badge.status-PEAK');
+                    return [getComputedStyle(q).backgroundColor, getComputedStyle(m).backgroundColor, getComputedStyle(p).backgroundColor];
+                }"""
+            )
+            self.assertEqual(len(set(colors)), 3)
+        finally:
+            page.close()
 
     def test_UC_VIS_02_occupancy_progress_meter_width_matches_percentage(self) -> None:
-        if LiveBrowserHarness.browser is not None:
-            page = LiveBrowserHarness.browser.new_page()
-            try:
-                page.goto(LiveBrowserHarness.base_url, wait_until="networkidle")
-                page.click("#tab-btn-occupancy")
-                style_attr = page.get_attribute("#venue-card-court_01 .meter-fill", "style") or ""
-                self.assertIn("width: 55%", style_attr)
-            finally:
-                page.close()
-        else:
-            js = (WEB_DIR / "app.js").read_text(encoding="utf-8")
-            self.assertIn("width: ${clampedPct}%", js)
+        page = LiveBrowserHarness.browser.new_page()
+        try:
+            open_guest(page, LiveBrowserHarness.base_url)
+            page.click("#tab-btn-occupancy")
+            style_attr = page.get_attribute("#venue-card-court_01 .meter-fill", "style") or ""
+            self.assertIn("width: 55%", style_attr)
+        finally:
+            page.close()
 
     def test_UC_VIS_03_wcag_aa_contrast_ratio_compliance(self) -> None:
         # --ink-primary: hsl(208, 26%, 13%) on --bg-canvas: hsl(40, 27%, 96%)
@@ -1020,21 +965,17 @@ class TestCategory7VisualizationQuality(unittest.TestCase):
         self.assertGreaterEqual(css.count("font-variant-numeric: tabular-nums"), 3)
 
     def test_UC_VIS_05_prominent_64px_score_dial_on_partner_cards(self) -> None:
-        if LiveBrowserHarness.browser is not None:
-            page = LiveBrowserHarness.browser.new_page()
-            try:
-                page.goto(LiveBrowserHarness.base_url, wait_until="networkidle")
-                dims = page.eval_on_selector(
-                    ".score-dial",
-                    "el => ({w: el.offsetWidth, h: el.offsetHeight})",
-                )
-                self.assertEqual(dims["w"], 64)
-                self.assertEqual(dims["h"], 64)
-            finally:
-                page.close()
-        else:
-            css = (WEB_DIR / "styles.css").read_text(encoding="utf-8")
-            self.assertIn("width: 64px", css)
+        page = LiveBrowserHarness.browser.new_page()
+        try:
+            open_guest(page, LiveBrowserHarness.base_url)
+            dims = page.eval_on_selector(
+                ".score-dial",
+                "el => ({w: el.offsetWidth, h: el.offsetHeight})",
+            )
+            self.assertEqual(dims["w"], 64)
+            self.assertEqual(dims["h"], 64)
+        finally:
+            page.close()
 
     def test_UC_VIS_06_clean_heading_hierarchy_single_h1(self) -> None:
         html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
@@ -1062,28 +1003,25 @@ class TestCategory7VisualizationQuality(unittest.TestCase):
         self.assertIn('openSpots === 0 ? "is-full" : ""', js)
 
     def test_UC_VIS_10_zero_console_errors_or_failed_network_assets(self) -> None:
-        if LiveBrowserHarness.browser is not None:
-            console_errors: list[str] = []
-            page_errors: list[str] = []
-            failed_responses: list[str] = []
+        console_errors: list[str] = []
+        page_errors: list[str] = []
+        failed_responses: list[str] = []
 
-            page = LiveBrowserHarness.browser.new_page()
-            page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
-            page.on("pageerror", lambda err: page_errors.append(str(err)))
-            page.on("response", lambda res: failed_responses.append(res.url) if res.status >= 400 else None)
+        page = LiveBrowserHarness.browser.new_page()
+        page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+        page.on("pageerror", lambda err: page_errors.append(str(err)))
+        page.on("response", lambda res: failed_responses.append(res.url) if res.status >= 400 else None)
 
-            try:
-                page.goto(LiveBrowserHarness.base_url, wait_until="networkidle")
-                page.click("#sport-pill-golf")
-                page.click("#tab-btn-occupancy")
-                page.click("#tab-btn-sessions")
-                self.assertEqual(console_errors, [])
-                self.assertEqual(page_errors, [])
-                self.assertEqual(failed_responses, [])
-            finally:
-                page.close()
-        else:
-            self.assertTrue(True)
+        try:
+            open_guest(page, LiveBrowserHarness.base_url)
+            page.click("#sport-pill-golf")
+            page.click("#tab-btn-occupancy")
+            page.click("#tab-btn-sessions")
+            self.assertEqual(console_errors, [])
+            self.assertEqual(page_errors, [])
+            self.assertEqual(failed_responses, [])
+        finally:
+            page.close()
 
 
 if __name__ == "__main__":

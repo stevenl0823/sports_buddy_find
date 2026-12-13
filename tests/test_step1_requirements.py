@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from pydantic import ValidationError
 
@@ -34,7 +34,7 @@ class TestStep1FormalRequirements(unittest.TestCase):
         app = create_app()
         app.dependency_overrides[get_store] = lambda: self.repo
         self.client = ASGITestClient(app)
-        self.ref_now = datetime(2026, 12, 5, 18, 0, 0, tzinfo=timezone.utc)
+        self.ref_now = datetime(2026, 12, 5, 18, 0, 0, tzinfo=UTC)
 
     def test_REQ_01_four_primary_sports_supported(self) -> None:
         self.assertEqual(set(PRIMARY_SPORTS), {"basketball", "golf", "pickleball", "workout"})

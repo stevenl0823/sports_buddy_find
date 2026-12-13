@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+
 from pydantic import ValidationError
 
 from src.models.schemas import (

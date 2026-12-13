@@ -16,8 +16,8 @@ Architecture:
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Iterable, Mapping
 
 from src.models.schemas import MatchCandidate, MatchItem, MatchRequest, Venue
 
@@ -124,7 +124,7 @@ def _score_venue_and_distance(
 
 def _score_time_overlap(overlap_minutes: int) -> tuple[int, str]:
     """Scale overlap duration up to 20 points (120 minutes = full 20-point session)."""
-    scaled = int(round(MAX_TIME_POINTS * min(overlap_minutes, 120) / 120.0))
+    scaled = round(MAX_TIME_POINTS * min(overlap_minutes, 120) / 120.0)
     points = max(1, min(MAX_TIME_POINTS, scaled))
     return points, f"{overlap_minutes}-min time overlap"
 

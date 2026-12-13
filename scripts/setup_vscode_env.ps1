@@ -6,6 +6,7 @@ python -m venv .venv
 Write-Host "==> Installing project and dev/test tools..."
 .\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m playwright install chromium
 
 Write-Host "==> Verifying test suite inside .venv..."
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
