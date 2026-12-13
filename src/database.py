@@ -20,6 +20,25 @@ _TABLES = (
     )""",
 )
 
+_PG_SCOPE = """CREATE TABLE IF NOT EXISTS app_scope (
+    id INTEGER PRIMARY KEY, scope TEXT NOT NULL, revision BIGINT DEFAULT 0
+)"""
+
+
+def _initialize_postgres(connection: psycopg.Connection) -> None:
+    # Even CREATE ... IF NOT EXISTS checks CREATE privileges on PostgreSQL.
+    # A runtime role can use tables provisioned separately by the owner.
+    exists, can_create = connection.execute(
+        "SELECT to_regnamespace('rally_rep') IS NOT NULL, "
+        "has_schema_privilege(to_regnamespace('rally_rep'), 'CREATE')"
+    ).fetchone()
+    if not exists:
+        connection.execute("CREATE SCHEMA IF NOT EXISTS rally_rep")
+    elif not can_create:
+        return
+    for statement in (_PG_SCOPE, *_TABLES):
+        connection.execute(statement)
+
 
 def postgres_pool(url: str) -> ConnectionPool:
     """Release idle connections so that Neon can suspend its compute."""
@@ -55,9 +74,7 @@ class PlayerDatabase:
         try:
             with self.transaction():
                 if self._pg:
-                    self._pg.execute("CREATE SCHEMA IF NOT EXISTS rally_rep")
-                    self._pg.execute("CREATE TABLE IF NOT EXISTS app_scope ("
-                                     "id INTEGER PRIMARY KEY, scope TEXT NOT NULL, revision BIGINT DEFAULT 0)")
+                    _initialize_postgres(self._pg)
                 else:
                     # Unmarked SQLite files from the first release only held demo data.
                     legacy = self.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'")
@@ -67,8 +84,9 @@ class PlayerDatabase:
                 self.execute("INSERT INTO app_scope (id, scope) VALUES (1, ?) ON CONFLICT DO NOTHING", (scope,))
                 if self.execute("SELECT scope FROM app_scope WHERE id=1").fetchone()[0] != scope:
                     raise RuntimeError("This database belongs to a different app mode or Firebase project.")
-                for statement in _TABLES:
-                    self.execute(statement)
+                if self._sqlite is not None:
+                    for statement in _TABLES:
+                        self.execute(statement)
         except BaseException:
             self.close()
             raise
